@@ -17,7 +17,7 @@ Pick up here:
 | Bot comments: desk only, no notification | suggested for step 2, not answered | owner |
 | Build steps 7 and 8, or use the vendor features that overlap | compare on a real PR before step 7 | owner |
 
-The fixes made after the code review of poll have tests but were not reviewed again. Step 2 starts once PR 2 is merged and the step 1 gate is closed.
+A second review of poll (2026-12-12) confirmed 17 of 19 findings, and each is fixed on PR 2. The largest was that events and snapshots were written as two separate steps, so a kill between them could lose the next event. A repo's read is now journalled and applied as one unit (RFC 5.3). Every fix but two has a test that fails without it. The exceptions are the flush to disk, since a power loss cannot be simulated, and the close id of a PR GitHub no longer knows, which the journal already covers. A review of those fixes confirmed 2 of 3 findings, and both are fixed: a write that runs out of room now throws rather than leaving a file cut short, and a state folder that cannot be written is recorded as `state_unwritable`, not `bad_settings`. Step 2 starts once PR 2 is merged and the step 1 gate is closed.
 
 | Step | What | Model? | Gate (done when) | Stop rule | Status |
 |---|---|---|---|---|---|
@@ -110,3 +110,9 @@ When the answer to a decision is a name that is not already public (a workspace,
 | 2026-12-11 | Step 0 closed: CI green on the first PR. Step 1 started on the amended RFC, on its own branch | audit |
 | 2026-12-11 | Docs name roles, not people. Goal 7 reworded: the code names no company, client, person, repo or team; its tools are the stack in RFC 6 plus adapters | audit |
 | 2026-12-11 | RFC 5.9 says what CI runs today. Lint, a ruleset on `main`, a names check and the box are open questions in RFC 9 | audit |
+| 2026-12-12 | Step 2 is not started while PR 1, PR 2 and the step 1 gate are open; the session re-reviewed poll instead | Claude |
+| 2026-12-12 | A repo's read is journalled (`pending.json`) and applied as one unit, replayed on the next start if killed; writes are flushed to disk; stored snapshots prove a first read (RFC 5.3) | Claude, from the re-review |
+| 2026-12-12 | `review_requested` compares requests by id, so a request made again within one poll fires. At first sight `changes_requested` names only a request that still stands | Claude, from the re-review |
+| 2026-12-12 | gh's real offline wording and client timeouts count as `network`. More review requests than one page, or a next page with no cursor, are refused rather than read as whole. Settings check types before ranges | Claude, from the re-review |
+| 2026-12-12 | A state folder that cannot be written ends the run and is recorded as `could_not_run` with reason `state_unwritable` (RFC 5.3) | Claude, from the review of the fixes |
+| 2026-12-12 | Not changed: a repo watched again after a gap fires what changed while it was unwatched, as RFC 5.4 says. Whether old changes should be silenced after a gap is a question for the owner | Claude, from the re-review |

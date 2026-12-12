@@ -10,12 +10,27 @@ import { recordNoStart, runPoll } from './poll.ts';
 // Known only once settings are read; a poll that cannot read them has nowhere to record that.
 let stateDir: string | undefined = process.env.VIG_CREW_STATE;
 
-try {
-  const { values } = parseArgs({ options: { settings: { type: 'string' }, state: { type: 'string' } } });
-  stateDir = values.state ?? stateDir;
-  const settings = loadSettings(values.settings ?? defaultPath());
-  stateDir ??= settings.state.dir;
-  const run = runPoll({ settings, stateDir, gh: createGh(), now: () => new Date() });
+/** Settings and arguments, or `null` once their failure is recorded. */
+function start(): { settings: ReturnType<typeof loadSettings>; stateDir: string } | null {
+  try {
+    const { values } = parseArgs({ options: { settings: { type: 'string' }, state: { type: 'string' } } });
+    stateDir = values.state ?? stateDir;
+    const settings = loadSettings(values.settings ?? defaultPath());
+    return { settings, stateDir: stateDir ?? settings.state.dir };
+  } catch (e) {
+    // Settings or arguments that cannot be read are a "could not run" too, not a silent exit.
+    const message = e instanceof Error ? e.message : String(e);
+    if (stateDir) recordNoStart(stateDir, 'bad_settings', message, new Date());
+    console.error(`poll could not run: ${message}`);
+    process.exitCode = 1;
+    return null;
+  }
+}
+
+const ready = start();
+// runPoll records its own failure (a state folder it cannot write); here it is only reported.
+if (ready) try {
+  const run = runPoll({ settings: ready.settings, stateDir: ready.stateDir, gh: createGh(), now: () => new Date() });
   const kept = run.repos.reduce((n, r) => n + r.kept, 0);
   if (run.result === 'ok') {
     console.log(`poll ok: ${run.repos.length} repos, ${kept} PRs kept, ${run.events} new events`);
@@ -25,9 +40,6 @@ try {
     process.exitCode = 1;
   }
 } catch (e) {
-  // Settings or arguments that cannot be read are a "could not run" too, not a silent exit.
-  const message = e instanceof Error ? e.message : String(e);
-  if (stateDir) recordNoStart(stateDir, 'bad_settings', message, new Date());
-  console.error(`poll could not run: ${message}`);
+  console.error(`poll could not run: state folder: ${e instanceof Error ? e.message : String(e)}`);
   process.exitCode = 1;
 }

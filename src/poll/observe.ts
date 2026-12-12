@@ -18,7 +18,7 @@ fragment Pr on PullRequest {
     ... on CheckRun { name conclusion }
     ... on StatusContext { context state }
   } } }
-  reviewRequests(first: 30) { nodes { id requestedReviewer {
+  reviewRequests(first: 100) { totalCount nodes { id requestedReviewer {
     __typename
     ... on User { login }
     ... on Team { slug organization { login } }
@@ -91,6 +91,14 @@ function requestOf(r: Rec): ReviewRequest {
   return { id, reviewer: '', kind: 'other' };
 }
 
+/** Every review request on a PR. A list cut short could hide the owner's, so it is refused, never read as whole. */
+function allRequests(v: unknown): ReviewRequest[] {
+  const list = nodes(v, 'reviewRequests');
+  const total = num(rec(v, 'reviewRequests').totalCount, 'reviewRequests.totalCount');
+  if (total > list.length) throw new GhError('too_many', `a PR has ${total} review requests, more than one page`);
+  return list.map(requestOf);
+}
+
 /**
  * Turns one raw pull request into an {@link Observed}.
  * @param raw a `PullRequest` node as the query returns it
@@ -127,7 +135,7 @@ export function parsePr(raw: unknown, repo: string): Observed {
     ci: { state: isRec(rollup) ? (CI[str(rollup.state, 'statusCheckRollup.state')] ?? 'none') : 'none', failing },
     decision: decisionOf(p),
     mergeable: MERGEABLE[str(p.mergeable, 'mergeable')] ?? 'unknown',
-    requests: nodes(p.reviewRequests, 'reviewRequests').map(requestOf),
+    requests: allRequests(p.reviewRequests),
     reviews,
     comments,
   };

@@ -18,6 +18,7 @@ export type Reason =
   | 'time_limit'
   | 'bad_answer'
   | 'bad_settings'
+  | 'state_unwritable'
   | 'too_many';
 
 /** A call that could not be answered, with its reason. */
@@ -51,7 +52,8 @@ const PATTERNS: [RegExp, Reason][] = [
   [/gh auth login|authentication|bad credentials|http 401/i, 'signed_out'],
   [/rate limit|rate_limited/i, 'rate_limit'],
   [/could not resolve to a|not_found|forbidden|http 404/i, 'cannot_read'],
-  [/dial tcp|no such host|connection (refused|reset)|network is unreachable|i\/o timeout|tls handshake|unexpected eof/i, 'network'],
+  // Offline, gh prints "error connecting to api.github.com" and "check your internet connection", not the Go error under it.
+  [/error connecting to|check your internet connection|dial tcp|no such host|connection (refused|reset)|network is unreachable|i\/o timeout|tls handshake|unexpected eof|client\.timeout|deadline exceeded/i, 'network'],
 ];
 
 /**

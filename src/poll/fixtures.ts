@@ -29,7 +29,7 @@ export function rawPr(over: Record<string, unknown> = {}): Record<string, unknow
     mergeable: 'MERGEABLE',
     reviewDecision: null,
     statusCheckRollup: { state: 'SUCCESS', contexts: { nodes: [{ __typename: 'CheckRun', name: 'check', conclusion: 'SUCCESS' }] } },
-    reviewRequests: { nodes: [] },
+    reviewRequests: { totalCount: 0, nodes: [] },
     reviews: { nodes: [] },
     latestOpinionatedReviews: { nodes: [] },
     comments: { nodes: [] },

@@ -11,7 +11,8 @@ import type { Settings } from '../settings.ts';
 import { step } from './events.ts';
 import type { StepContext } from './events.ts';
 import { LIST_QUERY, NODES_QUERY, VIEWER_QUERY, parsePr, rec, roleOf } from './observe.ts';
-import { appendEvents, appendRun, readPollState, readSnapshots, repairLog, writePollState, writeSnapshot } from './state.ts';
+import { appendEvents, appendRun, clearPending, readPending, readPollState, readSnapshots, repairLog, writePending, writePollState, writeSnapshot } from './state.ts';
+import type { Pending } from './state.ts';
 import type { Observed, PollEvent, PollState, PrSnapshot, RepoResult, RunRecord } from './types.ts';
 
 /** Pages of 50 open PRs read per repo before the poll gives up rather than guess at the rest. */
@@ -47,13 +48,14 @@ function listOpen(gh: Gh, repo: string): Observed[] {
     found.push(...prs.nodes.map((n) => parsePr(n, repo)));
     const info = rec(prs.pageInfo, 'pageInfo');
     if (info.hasNextPage !== true) return found;
-    after = typeof info.endCursor === 'string' ? info.endCursor : null;
+    if (typeof info.endCursor !== 'string') throw new GhError('bad_answer', 'unexpected answer at pageInfo.endCursor');
+    after = info.endCursor;
   }
   throw new GhError('too_many', `more than ${MAX_PAGES * 50} open PRs`);
 }
 
 /** Kept PRs that left the open list, looked up to see whether they were merged or closed. */
-function lookUp(gh: Gh, gone: PrSnapshot[], repo: string, at: string): Observed[] {
+function lookUp(gh: Gh, gone: PrSnapshot[], repo: string): Observed[] {
   const found: Observed[] = [];
   for (let i = 0; i < gone.length; i += LOOKUP_BATCH) {
     const batch = gone.slice(i, i + LOOKUP_BATCH);
@@ -62,20 +64,26 @@ function lookUp(gh: Gh, gone: PrSnapshot[], repo: string, at: string): Observed[
     found.push(...data.nodes.filter((n) => n !== null).map((n) => parsePr(n, repo)));
   }
   // A PR GitHub no longer knows (deleted, or its repo replaced) is closed as far as anyone can tell.
+  // It has no close time, so its `closed` id falls back to the stored snapshot's counter: a rerun gives the same id.
   const answered = new Set(found.map((p) => p.id));
-  const vanished = gone.filter((s) => !answered.has(s.id)).map((s): Observed => ({ ...s, state: 'closed', closedAt: at }));
+  const vanished = gone.filter((s) => !answered.has(s.id)).map((s): Observed => ({ ...s, state: 'closed', closedAt: null }));
   return [...found, ...vanished];
 }
 
-/** Reads one repo and works out its events and next snapshots. Writes nothing. */
-function readRepo(deps: PollDeps, repo: string, ctx: StepContext): { events: PollEvent[]; next: PrSnapshot[]; open: number } {
+/**
+ * Reads one repo and works out its events and next snapshots. Writes nothing.
+ * A read is a silent baseline only if the repo has no first read on record and no snapshots:
+ * stored snapshots prove a first read happened even when its record was lost.
+ */
+function readRepo(deps: PollDeps, repo: string, base: Omit<StepContext, 'baseline'>, firstReadDone: boolean): { events: PollEvent[]; next: PrSnapshot[]; open: number } {
   const open = listOpen(deps.gh, repo);
   const kept = new Map(readSnapshots(deps.stateDir, repo).map((s) => [s.id, s]));
+  const ctx: StepContext = { ...base, baseline: !firstReadDone && kept.size === 0 };
   const listed = new Set(open.map((p) => p.id));
   const gone = [...kept.values()].filter((s) => s.state === 'open' && !listed.has(s.id));
   const events: PollEvent[] = [];
   const next: PrSnapshot[] = [];
-  for (const pr of [...open, ...lookUp(deps.gh, gone, repo, ctx.at)]) {
+  for (const pr of [...open, ...lookUp(deps.gh, gone, repo)]) {
     const prev = kept.get(pr.id) ?? null;
     const role = roleOf(pr, ctx.me) ?? prev?.role;
     if (!role) continue;
@@ -101,7 +109,7 @@ function outage(stateDir: string, state: PollState, scope: string, reason: Reaso
 }
 
 /**
- * Records a poll that could not even start (settings unreadable, bad arguments):
+ * Records a poll that could not start or could not finish (settings unreadable, bad arguments, a state folder it cannot write):
  * an event once per outage and a run line every time.
  */
 export function recordNoStart(stateDir: string, reason: Reason, message: string, now: Date): RunRecord {
@@ -114,6 +122,19 @@ export function recordNoStart(stateDir: string, reason: Reason, message: string,
   return run;
 }
 
+/**
+ * Applies a journalled read: its events, then its snapshots, then the repo's first-read mark.
+ * Safe to run twice: events already in the log are dropped, and the rest are whole-file writes.
+ */
+function apply(deps: PollDeps, state: PollState, pending: Pending, log: (events: PollEvent[]) => void): void {
+  log(pending.events);
+  for (const snapshot of pending.next) writeSnapshot(deps.stateDir, snapshot);
+  state.firstRead[pending.repo] ??= pending.at;
+  delete state.outages[pending.repo];
+  writePollState(deps.stateDir, state);
+  clearPending(deps.stateDir);
+}
+
 const asGhError = (e: unknown): GhError => (e instanceof GhError ? e : new GhError('bad_answer', e instanceof Error ? e.message : String(e)));
 
 /**
@@ -121,6 +142,22 @@ const asGhError = (e: unknown): GhError => (e instanceof GhError ? e : new GhErr
  * @returns the run record, also appended to `runs.jsonl`
  */
 export function runPoll(deps: PollDeps): RunRecord {
+  try {
+    return pollOnce(deps);
+  } catch (e) {
+    // Only state writes throw out of a poll: GitHub's failures are outages, handled per repo.
+    // The run ends; the journal, if any, stays for the next. Recorded if the folder lets it, as no settings problem.
+    const message = e instanceof Error ? e.message : String(e);
+    try {
+      recordNoStart(deps.stateDir, 'state_unwritable', message, deps.now());
+    } catch {
+      // The folder refuses even that: the caller's exit code and message are all that is left.
+    }
+    throw e;
+  }
+}
+
+function pollOnce(deps: PollDeps): RunRecord {
   const started = deps.now();
   const at = started.toISOString();
   const { who, watch } = deps.settings;
@@ -135,6 +172,16 @@ export function runPoll(deps: PollDeps): RunRecord {
     dropped += r.dropped;
   };
 
+  // A poll killed while applying a repo's read left its journal: finish it before reading anything.
+  // A journal cut short was never applied, so it is dropped and that repo is simply read again.
+  const left = readPending(deps.stateDir);
+  if (left === 'broken') {
+    clearPending(deps.stateDir);
+    dropped += 1;
+  } else if (left) {
+    apply(deps, state, left, log);
+  }
+
   try {
     preflight(deps.gh, who.login);
     delete state.outages[WHOLE_POLL];
@@ -145,22 +192,22 @@ export function runPoll(deps: PollDeps): RunRecord {
   }
 
   for (const repo of failed ? [] : watch.repos) {
-    const ctx: StepContext = { me: who, at, stalledHours: watch.stalledHours, baseline: state.firstRead[repo] === undefined };
+    let read: ReturnType<typeof readRepo>;
     try {
-      const read = readRepo(deps, repo, ctx);
-      log(read.events);
-      for (const snapshot of read.next) writeSnapshot(deps.stateDir, snapshot);
-      state.firstRead[repo] ??= at;
-      delete state.outages[repo];
-      // Saved per repo: a poll killed on a later repo must not make this one's next read a second silent first read.
-      writePollState(deps.stateDir, state);
-      repos.push({ repo, result: 'ok', open: read.open, kept: read.next.length });
+      read = readRepo(deps, repo, { me: who, at, stalledHours: watch.stalledHours }, state.firstRead[repo] !== undefined);
     } catch (e) {
       const err = asGhError(e);
       failed ??= err.reason;
       log(outage(deps.stateDir, state, repo, err.reason, err.message, at));
       repos.push({ repo, result: 'could_not_run', reason: err.reason, open: 0, kept: 0 });
+      continue;
     }
+    // Journalled first and applied per repo: a poll killed on a later repo leaves this one whole.
+    // A state folder that cannot be written is not an outage on GitHub: it ends the run, and the journal stays for the next.
+    const pending: Pending = { repo, at, events: read.events, next: read.next };
+    writePending(deps.stateDir, pending);
+    apply(deps, state, pending, log);
+    repos.push({ repo, result: 'ok', open: read.open, kept: read.next.length });
   }
 
   // An outage of a repo that is no longer watched has nothing left to clear it.
@@ -168,6 +215,7 @@ export function runPoll(deps: PollDeps): RunRecord {
   writePollState(deps.stateDir, state);
   const run: RunRecord = { lane: 'poll', at, ms: deps.now().getTime() - started.getTime(), result: failed ? 'could_not_run' : 'ok', repos, events: written, dropped };
   if (failed) run.reason = failed;
+  // A cut-short last line of runs.jsonl was already dropped above, so this append never finds one.
   appendRun(deps.stateDir, run);
   return run;
 }

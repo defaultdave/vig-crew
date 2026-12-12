@@ -27,6 +27,7 @@ const CHANGES: Row[] = [
   { name: 'a comment-only review', prev: snapshot(), now: observed({ updatedAt: LATER, reviews: [review('R_2', 'COMMENTED')] }), fires: ['review_comment'] },
   { name: 'approved', prev: snapshot(), now: observed({ updatedAt: LATER, decision: 'approved', reviews: [review('R_3', 'APPROVED')] }), fires: ['approved'] },
   { name: 'the owner is asked to review', prev: null, now: observed({ ...theirs, requests: [askMe] }), role: 'requested', fires: ['review_requested'] },
+  { name: 'asked again after reviewing, within one poll: a new request', prev: snapshot({ ...theirs, role: 'requested', requests: [askMe] }), now: observed({ ...theirs, requests: [{ ...askMe, id: 'RR_9' }] }), role: 'requested', fires: ['review_requested'] },
   { name: "the owner's team is asked", prev: snapshot({ ...theirs, role: 'requested', requests: [askMe] }), now: observed({ ...theirs, requests: [askMe, { id: 'RR_3', reviewer: 'Example-Org/Web', kind: 'team' }] }), role: 'requested', fires: ['review_requested'] },
   { name: 'a conflict appears', prev: snapshot(), now: observed({ mergeable: 'conflicting' }), fires: ['conflict'] },
   { name: 'quiet past the threshold while waiting on review', prev: snapshot({ requests: [askOther] }), now: observed({ requests: [askOther] }), at: '2026-01-06T09:00:00Z', fires: ['stalled'] },
@@ -55,6 +56,7 @@ test('nothing fires when nothing changed, or when the change is not news', () =>
     { name: 'waiting, but under the threshold', prev: snapshot({ requests: [askOther] }), now: observed({ requests: [askOther] }), at: '2026-01-06T08:59:00Z', fires: [] },
     { name: 'a conflict that held at first sight, when GitHub did not know yet', prev: snapshot({ mergeable: 'unknown', mergeHeld: true }), now: observed({ mergeable: 'conflicting' }), fires: [] },
     { name: 'a first-seen PR with an old change request that no longer stands', prev: null, now: observed({ decision: 'none', reviews: [review('R_1', 'CHANGES_REQUESTED')] }), fires: [] },
+    { name: 'a request for review already seen, under its own id', prev: snapshot({ ...theirs, role: 'requested', requests: [askMe] }), now: observed({ ...theirs, requests: [{ ...askMe, reviewer: ME.login.toUpperCase() }] }), role: 'requested', fires: [] },
     { name: 'a draft is not waiting on review', prev: snapshot({ requests: [askOther] }), now: observed({ isDraft: true, requests: [askOther] }), at: '2026-01-06T09:00:00Z', fires: [] },
     { name: 'stalled already fired for this wait', prev: snapshot({ requests: [askOther], stalledAt: T0 }), now: observed({ requests: [askOther] }), at: '2026-01-07T09:00:00Z', fires: [] },
     { name: "red checks on someone else's PR", prev: snapshot({ ...theirs, role: 'requested', requests: [askMe] }), now: observed({ ...theirs, requests: [askMe], ci: { state: 'failure', failing: ['check'] } }), role: 'requested', fires: [] },
@@ -70,6 +72,13 @@ test('a first read, or an older-format snapshot, records state and fires nothing
   const first = step(null, failing, 'mine', ctx({ baseline: true, at: '2026-01-07T09:00:00Z' }));
   const migrated = step(snapshot({ v: 0, seq: 57 }), failing, 'mine', ctx());
   assert.deepEqual([first.events, migrated.events, first.next.ciSettled, first.next.stalledAt, migrated.next.v, migrated.next.seq], [[], [], 'failure', T0, 1, 58]);
+});
+
+test('at first sight, a request for changes names the reviewer whose request still stands', () => {
+  const at = (r: Review, minute: number): Review => ({ ...r, at: `2026-01-05T10:0${minute}:00Z` });
+  const reviews = [at(review('R_A', 'CHANGES_REQUESTED', 'reviewer-a'), 0), at(review('R_B', 'CHANGES_REQUESTED', 'reviewer-b'), 5), at(review('R_B2', 'APPROVED', 'reviewer-b'), 9)];
+  const events = step(null, observed({ decision: 'changes_requested', reviews }), 'mine', ctx()).events;
+  assert.deepEqual(events.map((e) => [e.type, e.detail.by]), [['changes_requested', 'reviewer-a']]);
 });
 
 test('a comment event says whether only bots spoke', () => {

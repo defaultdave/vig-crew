@@ -26,6 +26,16 @@ const notMe = (author: string, ctx: StepContext): boolean => author.toLowerCase(
 const waiting = (pr: Observed): boolean =>
   pr.state === 'open' && !pr.isDraft && pr.requests.length > 0 && pr.decision !== 'approved' && pr.decision !== 'changes_requested';
 
+/**
+ * The reviews that are still each reviewer's latest verdict. A comment-only review is no verdict;
+ * a later approval or dismissal withdraws an earlier request for changes.
+ */
+function standing(pr: Observed, reviews: Observed['reviews']): Observed['reviews'] {
+  const latest = new Map<string, string>();
+  for (const r of pr.reviews) if (r.state !== 'COMMENTED') latest.set(r.author.toLowerCase(), r.id);
+  return reviews.filter((r) => latest.get(r.author.toLowerCase()) === r.id);
+}
+
 const quietFor = (pr: Observed, ctx: StepContext): number => Date.parse(ctx.at) - Date.parse(pr.updatedAt);
 
 /**
@@ -64,8 +74,9 @@ export function step(prev: PrSnapshot | null, now: Observed, role: Role, ctx: St
   }
 
   const mine = requestsFor(now, ctx.me);
-  const before = new Set(old ? requestsFor(old, ctx.me).map((r) => r.reviewer.toLowerCase()) : []);
-  const asked = mine.filter((r) => !before.has(r.reviewer.toLowerCase()));
+  // By request, not by reviewer: a request dropped and made again between two polls is a new request.
+  const before = new Set(old ? requestsFor(old, ctx.me).map((r) => r.id) : []);
+  const asked = mine.filter((r) => !before.has(r.id));
   if (role === 'requested' && asked.length > 0) {
     fire('review_requested', asked.map((r) => r.id).join('+'), { reviewers: asked.map((r) => r.reviewer) });
   }
@@ -85,7 +96,7 @@ export function step(prev: PrSnapshot | null, now: Observed, role: Role, ctx: St
 
   // At first sight only a request that still stands is news, and only the newest.
   const asking = newReviews.filter((x) => x.state === 'CHANGES_REQUESTED');
-  for (const r of old ? asking : now.decision === 'changes_requested' ? asking.slice(-1) : []) {
+  for (const r of old ? asking : now.decision === 'changes_requested' ? standing(now, asking).slice(-1) : []) {
     fire('changes_requested', r.id, { by: r.author, url: r.url });
   }
   const said = [...newReviews.filter((r) => r.state === 'COMMENTED'), ...fresh(now.comments)].sort((a, b) => a.at.localeCompare(b.at));

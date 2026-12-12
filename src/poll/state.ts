@@ -2,11 +2,17 @@
  * Everything the poll writes, in one place (RFC 5.3). Files only; no other
  * module touches the state folder.
  *
- * Order matters: events are appended before the snapshots that explain them
- * are replaced. A poll killed in between derives the same events again, and
- * {@link appendEvents} drops the ids the log already holds.
+ * Order matters. A repo's events, its next snapshots and its first-read mark
+ * are first written together to a journal (`pending.json`). Then the events are
+ * appended, the snapshots replaced and the journal removed. A poll killed
+ * anywhere in between finds the journal on its next start and finishes it, so
+ * the snapshots always match the events already in the log. {@link appendEvents}
+ * drops the ids the log already holds, so finishing twice adds nothing.
+ *
+ * Every write is flushed to disk before the next one starts, so a power loss
+ * cannot leave a later write on disk and an earlier one lost.
  */
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { PollEvent, PollState, PrSnapshot, RunRecord } from './types.ts';
 
@@ -29,12 +35,41 @@ function readJson(path: string): unknown {
   }
 }
 
-/** Writes a file whole: to a temporary name, then renamed over the old one. */
-function writeWhole(path: string, value: unknown): void {
+/** Writes text and flushes it to disk before returning. A write that runs out of room throws. */
+function writeSynced(path: string, text: string, flag: 'w' | 'a'): void {
+  const fd = openSync(path, flag);
+  try {
+    // One write call may take only part of the text; the rest is written until none is left or the disk refuses.
+    const buf = Buffer.from(text);
+    for (let off = 0; off < buf.length; ) off += writeSync(fd, buf, off, buf.length - off);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Flushes a folder, so a rename or removal in it survives a power loss. */
+function syncDir(dir: string): void {
+  const fd = openSync(dir, 'r');
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Replaces a file with `text`: written to a temporary name, flushed, then renamed over the old one. */
+function replaceFile(path: string, text: string): void {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp-${process.pid}`;
-  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
+  writeSynced(tmp, text, 'w');
   renameSync(tmp, path);
+  syncDir(dirname(path));
+}
+
+/** Writes a file whole, as JSON. */
+function writeWhole(path: string, value: unknown): void {
+  replaceFile(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -89,9 +124,7 @@ function readLog(path: string): { lines: Record<string, unknown>[]; cut: boolean
 
 /** Rewrites a log without its broken last line, so the next append starts on a clean line. */
 function repair(path: string, lines: Record<string, unknown>[]): void {
-  const tmp = `${path}.tmp-${process.pid}`;
-  writeFileSync(tmp, lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
-  renameSync(tmp, path);
+  replaceFile(path, lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
 }
 
 /**
@@ -109,7 +142,7 @@ function append(path: string, values: unknown[]): number {
   mkdirSync(dirname(path), { recursive: true });
   const { lines, cut } = readLog(path);
   if (cut) repair(path, lines);
-  if (values.length > 0) appendFileSync(path, values.map((v) => `${JSON.stringify(v)}\n`).join(''));
+  if (values.length > 0) writeSynced(path, values.map((v) => `${JSON.stringify(v)}\n`).join(''), 'a');
   return cut ? 1 : 0;
 }
 
@@ -126,7 +159,40 @@ export function appendEvents(stateDir: string, events: PollEvent[]): { written: 
   return { written: fresh.length, dropped };
 }
 
-/** Appends one line saying how a run ended. */
-export function appendRun(stateDir: string, run: RunRecord): void {
-  append(join(stateDir, 'runs.jsonl'), [run]);
+/**
+ * Appends one line saying how a run ended.
+ * @returns 1 if a cut-short last line was dropped first, else 0
+ */
+export function appendRun(stateDir: string, run: RunRecord): number {
+  return append(join(stateDir, 'runs.jsonl'), [run]);
+}
+
+/** One repo's read, written whole before any of it is applied. */
+export type Pending = { repo: string; at: string; events: PollEvent[]; next: PrSnapshot[] };
+
+const PENDING = 'pending.json';
+
+const isPending = (v: unknown): v is Pending =>
+  isRecord(v) && typeof v.repo === 'string' && typeof v.at === 'string' && Array.isArray(v.events) && Array.isArray(v.next) && v.next.every(isSnapshot);
+
+/** Journals a repo's read before it is applied. */
+export function writePending(stateDir: string, pending: Pending): void {
+  writeWhole(join(stateDir, PENDING), pending);
+}
+
+/**
+ * The journal a killed poll left behind.
+ * @returns the journal, `broken` for one cut short (nothing of it was applied yet), or `null`
+ */
+export function readPending(stateDir: string): Pending | 'broken' | null {
+  const path = join(stateDir, PENDING);
+  if (!existsSync(path)) return null;
+  const raw = readJson(path);
+  return isPending(raw) ? raw : 'broken';
+}
+
+/** Removes the journal once everything in it is on disk. */
+export function clearPending(stateDir: string): void {
+  rmSync(join(stateDir, PENDING), { force: true });
+  syncDir(stateDir);
 }

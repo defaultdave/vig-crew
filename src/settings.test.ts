@@ -22,6 +22,8 @@ test('every problem is reported at once', () => {
     [{ who: {}, watch: { repos: [] } }, [/who.login/, /state.dir/, /watch.repos/]],
     [{ who: { login: 'me', teams: ['nope'] }, watch: { repos: ['bad repo'] } }, [/who.teams/, /"bad repo"/]],
     [{ who: { login: 'me' }, watch: { repos: ['a/b'], pollMinutes: { day: 0, night: 5 }, dayHours: { start: 20, end: 8 }, stalledHours: 0 } }, [/pollMinutes/, /dayHours/, /stalledHours/]],
+    // Wrong types that JavaScript would coerce into passing: a boolean, a numeric string, a one-item array, a nested list.
+    [{ who: { login: 'me', teams: [['o/t']] }, watch: { repos: [['a/b']], pollMinutes: { day: '5', night: 5 }, dayHours: { start: [8], end: 19 }, stalledHours: true } }, [/who.teams/, /watch.repos/, /pollMinutes/, /dayHours/, /stalledHours/]],
   ];
   for (const [input, patterns] of cases) {
     assert.throws(() => parseSettings(input), (e: Error) => patterns.every((p) => p.test(e.message)));
