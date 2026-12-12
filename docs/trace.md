@@ -31,7 +31,7 @@ Decisions made while settling the brief are in the plan's decision log.
 |---|---|---|---|
 | R1 | 1 | Move away from the night-shift-only idea | RFC 1, 3; plan decision log |
 | R2 | 2 | Still runs overnight | RFC 2.5, 5.7 `watch`; plan steps 9, 10; plan decision log |
-| R3 | 2 | Used throughout the day | RFC 2.5, 2.2, 5.5; plan steps 1, 2, 9; plan decision log |
+| R3 | 2 | Used throughout the day | RFC 2.5, 2.2, 5.5; plan steps 1, 2 (on the schedule), 9; plan decision log |
 | R4 | 2 | Probably more planning | RFC 2.5, 9.3 (open); plan step 10 |
 | R5 | 3 | Scripts over agents wherever possible | RFC 2.6, 3, 5.1, 5.8 (one wrapper), 5.10 (spend); plan "Model?" column, step 4 (`ask` wrapper) |
 | R6 | 4 | Watch for PRs where CI failed | RFC 2.2, 5.4 `ci_failed`; plan steps 1, 2, 6 |
@@ -44,13 +44,13 @@ Decisions made while settling the brief are in the plan's decision log.
 | R13 | 7 | Help review PRs for other teams | RFC 2.4, 5.8 (code the owner did not write), 9.1 (open); plan step 7; plan decision log (one public repo, read-only) |
 | R14 | 8 | Build on the home machine first | RFC opening paragraph; plan decision log; plan step 12 (work comes last) |
 | R15 | 8 | Tokens on the subscription are fine at home | plan decision log; the cost log still runs (RFC 4, 5.5, 5.7 `caps`; plan step 4) |
-| R16 | 9 | Alerts: Mac notification, file, Slack when away | RFC 5.4 (default alert), 5.5, 5.7 `alerts`, 9.2 and 9.8 (open); plan step 2 |
+| R16 | 9 | Alerts: Mac notification, file, Slack when away | RFC 5.4 (default alert), 5.5, 5.7 `alerts`, 9.2 and 9.8 (answered); plan step 2 |
 | R17 | 10 | Public repo with own GitHub CI | RFC 5.9, 9.10 (open: lint, ruleset); plan step 0 |
 | R18 | 11 | Ingest into company workflow at work | RFC 2.7, 4 (work overlay), 5.7; plan step 12 |
 | R19 | 12 | Company agnostic; settings decide behaviour | RFC 2.7, 5.7, 9.10 (open: names check); plan step 0 (settings example), step 1 (reads settings), step 12 |
 | R20 | 13 | Hone it on personal projects, like vig | RFC 5.9; plan steps 3, 4 (Ramble) |
 | R21 | 14 | Combine everything already built | RFC 4; plan step 11, and each lane step for the pieces it calls |
-| R22 | 15 | Throughput target in points per sprint, set by the owner | RFC 2.8, 5.7 `measure`, 8, 9.5 (open); plan step 10 |
+| R22 | 15 | Throughput target in points per sprint, set by the owner | RFC 2.8, 5.7 `measure`, 8, 9.5 (open); plan step 2 (baseline), step 10 (target) |
 | R23 | 16 | Front-end work: the team sets the owner up for success | RFC 1, 2.1, 5.2, 5.7 `apps`, 9.3 (open: briefs); plan steps 3, 4, 10 |
 | R24 | 17 | Prove changes: bug repro, before and after, screenshots and video | RFC 2.1, 5.2; plan steps 3, 4, 8 |
 | R25 | 18 | The whole ecosystem of agent work, not a PR watcher | RFC title, 4; plan step 11 |

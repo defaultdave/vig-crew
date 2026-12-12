@@ -14,7 +14,7 @@ Where the audit found a line that pointed at something the RFC or plan did not h
 | Tokens are scarce; a small fixed ceiling for anything that is not live work | Home tokens on the subscription are fine to spend; the cost log still runs, and ratios carry to work where totals do not |
 | A plan for one setup | One public repo that becomes the whole agent ecosystem; personal pieces in a private overlay |
 | Screenshots arrive at stage 3, reproduction and video at stage 4 | Proof is the top need and is built right after the watcher (plan steps 3-4) |
-| State kept outside every repo | State inside the checkout behind an ignore file; whether that should change is open (RFC 9.9) |
+| State kept outside every repo | The same: a local folder the owner names in settings (RFC 5.3) |
 
 What stays the same, and what holds each rule in place:
 
@@ -75,7 +75,7 @@ The runner's own parts: preflight is RFC 5.10 (gap 10). Pick, or what starts wor
 |---|---|
 | 0 Answers before building | At home: the trap test is done, and billing and approvals are moot. Not done at home: the running baseline (now RFC 8, gap 16). Lane sizing and its decision rule went with the build lane: the order here was set by decision, without the count. At work: step 12, which starts with the asks, the answers and the trap test there. The asks take the longest and can be sent at any time |
 | 1 Build the pipeline and pilot on live tickets | Spread across steps 1-8: each lane's gate is a live pilot. The spine (cost row, caps summed between calls, `STOP`) and the stubbed plumbing tests come first, with the `ask` wrapper at the front of step 4 (gap 13). Resume after a kill is in step 1's gate for the poll; for a lane it is in no gate yet. The 5 seeded bad diffs are in step 8's gate (gap 12). Changed: 5 pilot tickets became 3 fix-up cases, and the per-case record (minutes, cost by step, rounds) is not kept. Two measured facts to carry into the wrapper: a cold call costs a few cents of base context, so few steps per item; a single call's cap can overshoot, so the wrapper's sum is the limit |
-| 2 Read-only night shift (review prep, briefs, digest, report) | Review prep: step 7, with the pass bar (half the drafted comments usable) in its gate. Report: `desk.md` (step 2). Ticket readiness and briefs: step 10's starting answer (gap 5). Comms digest: PR events cover GitHub; tracker and chat digest deferred. Trigger: step 9 has the lock, time limits and the missed-window record; the window guard became day and night hours in settings; a sleeping Mac runs nothing (RFC 9.8, open); a check from off the machine is deferred (gap 15); a script that calls a model is started from a terminal or the scheduler (RFC 5.8). Preflight: RFC 5.10 (gap 10). The two induced-failure tests (a broken preflight item, the cap hit with a stub) are in step 9's gate, with a missed window. Not carried: the bar that review time per PR is no worse than the baseline, since there is no baseline at home (gap 16). Changed: the exit bar of 10 working nights is now a day and a night. The exit option stands: after any gate the owner may stop there |
+| 2 Read-only night shift (review prep, briefs, digest, report) | Review prep: step 7, with the pass bar (half the drafted comments usable) in its gate. Report: `desk.md` (step 2). Ticket readiness and briefs: step 10's starting answer (gap 5). Comms digest: PR events cover GitHub; tracker and chat digest deferred. Trigger: step 9 has the lock, time limits and the missed-window record; the window guard became day and night hours in settings; a sleeping Mac runs nothing, which is accepted (RFC 9.8); a check from off the machine is deferred (gap 15); a script that calls a model is started from a terminal or the scheduler (RFC 5.8). Preflight: RFC 5.10 (gap 10). The two induced-failure tests (a broken preflight item, the cap hit with a stub) are in step 9's gate, with a missed window. Not carried: the bar that review time per PR is no worse than the baseline, since there is no baseline at home (gap 16). Changed: the exit bar of 10 working nights is now a day and a night. The exit option stands: after any gate the owner may stop there |
 | 3 Overnight builds to a local branch | Deferred (build lane). Fix-ups at step 8 are the narrow first version, under the draft gate: a size stop, at most 2 fix rounds, checks by class. The checks the earlier morning command ran before a push (rebase, re-run the gates, no branch or PR already there) are not planned; the owner pushes by hand |
 | 4 Runtime: slots, repro, video | Repro and video: steps 3-4. Slots with leases, template databases: deferred. What two copies side by side still need is in RFC 5.2 and step 3's gate: own port, own seeded data, the owner's running app left alone, nothing left behind by a killed run |
 | 5 Draft PRs | Deferred; needs approval at work. Two of its rules are kept: flood control became limits on what each lane puts in front of the owner (RFC 5.7), and an infra failure is told apart from one the diff caused (step 6), so it does not start a fix-up |
@@ -102,7 +102,7 @@ At home: the host, with worktrees per run and guards active. This is a **change*
 
 **The box** (container or VM with no GitHub route) is **deferred** (plan, deferred list; RFC 9.11). Until it exists no lane installs or runs code from a PR the owner did not write: review proof (tier 3) and proof runs on other people's PRs wait for it.
 
-Kept, and now in RFC 5.8: guards active in every model session, from settings a checkout cannot change; read-only sessions with no shell and no web tools, where the tool list is the boundary. Cloud sessions and self-hosted runners are deferred with scale. The laptop as a weak overnight host is RFC 9.8.
+Kept, and now in RFC 5.8: guards active in every model session, from settings a checkout cannot change; read-only sessions with no shell and no web tools, where the tool list is the boundary. Cloud sessions and self-hosted runners are deferred with scale. The laptop as a weak overnight host is accepted (RFC 9.8).
 
 The audit finding that browser runs have never been dependable inside the check sandbox makes a browser spike the first task of step 3 (gap 6). The only routes with a record of working ran the browser in a container, so the spike tries that as well as a local launch.
 
@@ -189,25 +189,25 @@ Added by the audit:
 | 12 | The draft gate was called kept but was in neither document, and its 5 seeded bad diffs were in no gate | Plan step 8; RFC 5.8 (own guards and agent config only) |
 | 13 | The first model call (step 4) came before the `ask` wrapper (step 6), and no step put the guards in place before the first agent lane | Plan steps 4, 6 |
 | 14 | Review tier 3 and the proof lane could run other people's code on the host; the box had no home | RFC 5.1, 5.2, 5.8; plan steps 3, 7; deferred list; RFC 9.11 (open) |
-| 15 | The trigger is proven last and had none of its guards: no heartbeat, no record of a missed window, one day as its bar, and a sleeping Mac runs nothing | RFC 5.5, 5.10; plan step 9. Open: RFC 9.8. A check from off the machine is deferred |
-| 16 | The baseline and the measure sit in step 10, a model step with no gate, though the RFC says a script keeps them | Plan step 10 (the measure is a script; the gate is written first). When the baseline starts is the owner's call |
+| 15 | The trigger is proven last and had none of its guards: no heartbeat, no record of a missed window, one day as its bar, and a sleeping Mac runs nothing | RFC 5.5, 5.10; plan step 2, where poll and notify now go on the schedule with a 5-day bar. Sleep is accepted (RFC 9.8). A check from off the machine is deferred |
+| 16 | The baseline and the measure sit in step 10, a model step with no gate, though the RFC says a script keeps them | Plan step 2: the baseline is kept by a script from then on. Step 10 keeps the points target |
 | 17 | "Each fires once per change" was a sentence: no event identity, no first-run rule, nothing for a poll killed half way | RFC 5.3, 5.4; plan gate 1 |
 | 18 | This map said "kept" or "moves to step N" for things the plan rows did not hold (the asks, the seeded diffs, spikes 4 and 5, the reuse list), and deferred items had no home | Plan rows 3, 8, 11, 12; deferred list |
 | 19 | Lanes call crew pieces (the wrapper's ancestors, the review swarm, the guards) before step 11 moves them | Plan, rules under the table; RFC 4 |
 | 20 | What may start a lane was unwritten: a stranger's review could have started a code-writing fix-up | RFC 5.6. Open: RFC 9.7 |
-| 21 | The repo's own rules are prose: the names rule was broken once already, `main` takes pushes without a PR, lint is promised and absent | The names are fixed going forward; earlier commits keep the old text, and rewriting them is the owner's call. Open: RFC 9.10 |
-| 22 | State sits inside the checkout of a public repo behind an ignore file; the earlier plan kept it outside every repo | Open: RFC 9.9 |
+| 21 | The repo's own rules are prose: the names rule was broken once already, `main` takes pushes without a PR, lint is promised and absent | The names are fixed, and the earlier commits were rewritten without them. Open: RFC 9.10 |
+| 22 | State sits inside the checkout of a public repo behind an ignore file; the earlier plan kept it outside every repo | RFC 5.3, 5.7: a folder the owner names in settings, outside the repo |
 
 ## 5. Open questions (from the RFC)
 
 1. Which public repo stands in for other teams' PRs?
-2. Slack workspace and webhook or bot.
+2. Answered: the chat route is named in settings.
 3. Overnight planning: planning what, from where? Starting answer: ticket readiness and briefs.
 4. Thresholds and caps.
 5. Points at home, where there is no tracker.
 6. Overlay mechanics and the order pieces move in.
 7. What may start a lane without the owner.
-8. Sleep: does the machine stay awake while the owner is away and overnight?
-9. Where state lives.
+8. Answered: local lanes run only while the machine is on.
+9. Answered: a folder the owner names in settings.
 10. Repo rules that are still prose: lint, a ruleset on `main`, a names check.
 11. The box: wanted at home, and at which step?

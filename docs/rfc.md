@@ -108,9 +108,9 @@ The lane that matters most for front-end work.
 
 ### 5.3 State
 
-Files under `state/`, written by scripts only. One JSON snapshot per PR, an append-only `events.jsonl`, an append-only `runs.jsonl` with one line per run saying how it ended, an evidence folder per PR and commit. `desk.md` and `outbox/` are generated from state.
+Files in a state folder outside the repo, at the path the owner names in settings (`state.dir`), written by scripts only. One JSON snapshot per PR, an append-only `events.jsonl`, an append-only `runs.jsonl` with one line per run saying how it ended, an evidence folder per PR and commit. `desk.md` and `outbox/` are generated from state.
 
-Each snapshot carries a format version; a snapshot in an older format is rewritten without firing events. A snapshot is written whole, by rename, after its events. A last line of `events.jsonl` or `runs.jsonl` that does not parse is a write that was cut short: it is dropped, reported in the next run line, and its event is written again. State also records which repos have had a first full read. Whether state should sit outside the checkout is open (section 9).
+Each snapshot carries a format version; a snapshot in an older format is rewritten without firing events. A snapshot is written whole, by rename, after its events. A last line of `events.jsonl` or `runs.jsonl` that does not parse is a write that was cut short: it is dropped, reported in the next run line, and its event is written again. State also records which repos have had a first full read. The desk, the outbox and the evidence folders live there too, so nothing a script writes at run time lands in the checkout.
 
 ### 5.4 Events
 
@@ -164,6 +164,7 @@ What starts a lane: a read-only lane may start on an event, under the caps. A la
 One settings file per machine, outside the repo by default (`~/.config/vig-crew/settings.json`, or the path in `VIG_CREW_SETTINGS`), with a checked-in example. It holds:
 
 - **who:** your GitHub login, your team slugs.
+- **state:** the folder, outside the repo, where state, the desk, the outbox and evidence are kept.
 - **watch:** repos, how often to poll by day and night, and the `stalled` threshold.
 - **alerts:** which channels, idle threshold, keychain item names.
 - **apps:** per repo, how to install, seed and start the app, its port range, health URL, the commands that run its checks, and test-user credentials by keychain name.
@@ -229,13 +230,13 @@ Kept by a script, no model: per sprint, points or tickets you closed, PRs merged
 Each question holds only the step named beside it. An answered question stays in place, marked answered, so the numbers do not move.
 
 1. Which public repo stands in for other teams' PRs in the review lane? (step 7)
-2. Slack: which workspace, and an incoming webhook or a bot? The answer is a name, so it goes in settings and the log records only that it was decided. (step 2)
+2. Answered 2026-12-11: the chat route depends on the local setup, so settings name it (which channel adapter, and the keychain item that holds its address). Nothing about it is fixed in code.
 3. Overnight planning: planning what, from where (GitHub issues at home, the tracker at work)? Starting answer, from the earlier plan: a scripted readiness check on open tickets, a brief for each that passes, and a drafted question in the outbox for each that fails. (step 10)
 4. Thresholds and caps. Starting guesses, all in settings: polls every 5 minutes by day and 30 by night, the day from 08:00 to 19:00, `stalled` after 24 quiet hours. Caps are still to set. (caps: step 4)
 5. Points: where the number comes from at home, where there is no tracker. GitHub issue labels are a candidate. (step 10)
 6. Overlay mechanics: how the private overlay installs on top (symlinks into `~/.claude` as vig does today, or a layered install), and the order pieces move in. (step 11)
-7. What may start a lane without the owner: which events, for which lanes, under which policy? Until this is answered, a lane that writes or runs code starts on the owner's command only. (step 9)
-8. Sleep: the scheduler does not run while the Mac sleeps, which is when the away alert matters. Does the machine stay awake on power while the owner is away and overnight, or do away alerts and night runs need another host? (steps 2 and 9)
-9. Where state lives: inside the checkout behind an ignore file, as now, or outside every repo, as the earlier plan had it? On a work machine it will hold private PR titles, frames and drafts, and a second checkout or worktree would start a second state. (step 2; step 1 takes the folder as a parameter)
+7. What may start a lane without the owner: which events, for which lanes, under which policy? Starting answer from the owner: the owner's own tickets are what start work; the detail comes later. Until it is settled, a lane that writes or runs code starts on the owner's command only. (step 9)
+8. Answered 2026-12-11: local lanes run only while the machine is on and awake, and that is accepted. A gap shows on the desk as a missed window (5.10); no other host is planned.
+9. Answered 2026-12-11: state lives in a local folder of the owner's choosing, named in settings (5.3, 5.7).
 10. Repo rules that are still prose: lint (promised in 5.9; the usual TypeScript linter does not yet accept TypeScript 7), a ruleset on `main` that requires a PR and a green check, and a names check in CI and before a push. Which, and when? (owed to step 0; holds no step)
 11. The box: wanted at home, and at which step? It is needed before review tier 3, before any proof run on a PR the owner did not write, and before a code-writing lane runs unattended at work. (holds those only)
