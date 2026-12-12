@@ -1,8 +1,4 @@
 node_modules/
-state/
-outbox/
-evidence/
-desk.md
 .claude/.cc-writes/
 .claude/settings.local.json
 .DS_Store

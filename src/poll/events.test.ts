@@ -1,0 +1,84 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { step } from './events.ts';
+import type { StepContext } from './events.ts';
+import { ME, T0, observed, snapshot } from './fixtures.ts';
+import { EVENT_TYPES } from './types.ts';
+import type { Observed, PrSnapshot, Review, Role } from './types.ts';
+
+const LATER = '2026-01-05T10:00:00Z';
+const ctx = (over: Partial<StepContext> = {}): StepContext => ({ me: ME, at: LATER, stalledHours: 24, baseline: false, ...over });
+const review = (id: string, state: string, author = 'reviewer-a'): Review => ({ id, author, bot: false, state, at: LATER, url: `https://example.test/r/${id}` });
+const askMe = { id: 'RR_1', reviewer: ME.login, kind: 'user' as const };
+const askOther = { id: 'RR_2', reviewer: 'reviewer-a', kind: 'user' as const };
+const theirs = { author: 'someone-else' };
+
+type Row = { name: string; prev: PrSnapshot | null; now: Observed; role?: Role; at?: string; fires: string[] };
+
+const fired = (r: Row): string[] => step(r.prev, r.now, r.role ?? 'mine', ctx(r.at ? { at: r.at } : {})).events.map((e) => e.type);
+
+const CHANGES: Row[] = [
+  { name: 'checks fail', prev: snapshot(), now: observed({ ci: { state: 'failure', failing: ['check'] } }), fires: ['ci_failed'] },
+  { name: 'a new commit fails too', prev: snapshot({ ci: { state: 'failure', failing: ['check'] }, ciSettled: 'failure' }), now: observed({ head: { ref: 'fix/date-picker', oid: 'head2' }, ci: { state: 'failure', failing: ['check'] } }), fires: ['ci_failed'] },
+  { name: 'checks pass after a failure, through pending', prev: snapshot({ ci: { state: 'pending', failing: [] }, ciSettled: 'failure' }), now: observed(), fires: ['ci_passed'] },
+  { name: 'a reviewer asks for changes', prev: snapshot(), now: observed({ updatedAt: LATER, decision: 'changes_requested', reviews: [review('R_1', 'CHANGES_REQUESTED')] }), fires: ['changes_requested'] },
+  { name: 'someone comments', prev: snapshot(), now: observed({ updatedAt: LATER, comments: [{ id: 'C_1', author: 'reviewer-a', bot: false, at: LATER, url: 'https://example.test/c/1' }] }), fires: ['review_comment'] },
+  { name: 'a new PR goes from unknown to a conflict', prev: snapshot({ mergeable: 'unknown' }), now: observed({ mergeable: 'conflicting' }), fires: ['conflict'] },
+  { name: 'a comment-only review', prev: snapshot(), now: observed({ updatedAt: LATER, reviews: [review('R_2', 'COMMENTED')] }), fires: ['review_comment'] },
+  { name: 'approved', prev: snapshot(), now: observed({ updatedAt: LATER, decision: 'approved', reviews: [review('R_3', 'APPROVED')] }), fires: ['approved'] },
+  { name: 'the owner is asked to review', prev: null, now: observed({ ...theirs, requests: [askMe] }), role: 'requested', fires: ['review_requested'] },
+  { name: "the owner's team is asked", prev: snapshot({ ...theirs, role: 'requested', requests: [askMe] }), now: observed({ ...theirs, requests: [askMe, { id: 'RR_3', reviewer: 'Example-Org/Web', kind: 'team' }] }), role: 'requested', fires: ['review_requested'] },
+  { name: 'a conflict appears', prev: snapshot(), now: observed({ mergeable: 'conflicting' }), fires: ['conflict'] },
+  { name: 'quiet past the threshold while waiting on review', prev: snapshot({ requests: [askOther] }), now: observed({ requests: [askOther] }), at: '2026-01-06T09:00:00Z', fires: ['stalled'] },
+  { name: 'merged', prev: snapshot(), now: observed({ state: 'merged', closedAt: LATER }), fires: ['merged'] },
+  { name: 'closed', prev: snapshot(), now: observed({ state: 'closed', closedAt: LATER }), fires: ['closed'] },
+  { name: 'a PR first seen later fires what its state implies', prev: null, now: observed({ ci: { state: 'failure', failing: ['check'] }, mergeable: 'conflicting' }), fires: ['ci_failed', 'conflict'] },
+];
+
+test('each event in RFC 5.4 fires on its change', () => {
+  for (const row of CHANGES) assert.deepEqual(fired(row), row.fires, row.name);
+});
+
+test('the table covers every PR event kind in RFC 5.4', () => {
+  // could_not_run is about a repo, not a PR: poll.test.ts covers it.
+  assert.deepEqual([...new Set(CHANGES.flatMap((r) => r.fires)), 'could_not_run'].sort(), [...EVENT_TYPES].sort());
+});
+
+test('nothing fires when nothing changed, or when the change is not news', () => {
+  const quiet: Row[] = [
+    { name: 'no change', prev: snapshot(), now: observed(), fires: [] },
+    { name: 'still failing on the same commit', prev: snapshot({ ci: { state: 'failure', failing: ['check'] }, ciSettled: 'failure' }), now: observed({ ci: { state: 'failure', failing: ['check', 'lint'] } }), fires: [] },
+    { name: 'pending is not passed', prev: snapshot({ ci: { state: 'failure', failing: ['check'] }, ciSettled: 'failure' }), now: observed({ ci: { state: 'pending', failing: [] } }), fires: [] },
+    { name: 'GitHub does not know yet about a conflict', prev: snapshot({ mergeable: 'conflicting' }), now: observed({ mergeable: 'unknown' }), fires: [] },
+    { name: "the owner's own comment", prev: snapshot(), now: observed({ updatedAt: LATER, comments: [{ id: 'C_2', author: ME.login, bot: false, at: LATER, url: 'https://example.test/c/2' }] }), fires: [] },
+    { name: 'an old comment that slid back into view', prev: snapshot({ updatedAt: LATER }), now: observed({ updatedAt: LATER, comments: [{ id: 'C_0', author: 'reviewer-a', bot: false, at: T0, url: 'https://example.test/c/0' }] }), fires: [] },
+    { name: 'waiting, but under the threshold', prev: snapshot({ requests: [askOther] }), now: observed({ requests: [askOther] }), at: '2026-01-06T08:59:00Z', fires: [] },
+    { name: 'a conflict that held at first sight, when GitHub did not know yet', prev: snapshot({ mergeable: 'unknown', mergeHeld: true }), now: observed({ mergeable: 'conflicting' }), fires: [] },
+    { name: 'a first-seen PR with an old change request that no longer stands', prev: null, now: observed({ decision: 'none', reviews: [review('R_1', 'CHANGES_REQUESTED')] }), fires: [] },
+    { name: 'a draft is not waiting on review', prev: snapshot({ requests: [askOther] }), now: observed({ isDraft: true, requests: [askOther] }), at: '2026-01-06T09:00:00Z', fires: [] },
+    { name: 'stalled already fired for this wait', prev: snapshot({ requests: [askOther], stalledAt: T0 }), now: observed({ requests: [askOther] }), at: '2026-01-07T09:00:00Z', fires: [] },
+    { name: "red checks on someone else's PR", prev: snapshot({ ...theirs, role: 'requested', requests: [askMe] }), now: observed({ ...theirs, requests: [askMe], ci: { state: 'failure', failing: ['check'] } }), role: 'requested', fires: [] },
+    { name: 'still asked, not asked again', prev: snapshot({ ...theirs, role: 'requested', requests: [askMe] }), now: observed({ ...theirs, requests: [askMe] }), role: 'requested', fires: [] },
+  ];
+  for (const row of quiet) assert.deepEqual(fired(row), [], row.name);
+  // "Unknown" must not wipe the last known answer, or the conflict would fire again when GitHub makes up its mind.
+  assert.equal(step(snapshot({ mergeable: 'conflicting' }), observed({ mergeable: 'unknown' }), 'mine', ctx()).next.mergeable, 'conflicting');
+});
+
+test('a first read, or an older-format snapshot, records state and fires nothing', () => {
+  const failing = observed({ ci: { state: 'failure', failing: ['check'] }, requests: [askOther] });
+  const first = step(null, failing, 'mine', ctx({ baseline: true, at: '2026-01-07T09:00:00Z' }));
+  const migrated = step(snapshot({ v: 0, seq: 57 }), failing, 'mine', ctx());
+  assert.deepEqual([first.events, migrated.events, first.next.ciSettled, first.next.stalledAt, migrated.next.v, migrated.next.seq], [[], [], 'failure', T0, 1, 58]);
+});
+
+test('a comment event says whether only bots spoke', () => {
+  const by = (bot: boolean, id: string) => ({ id, author: bot ? 'ci-bot' : 'reviewer-a', bot, at: LATER, url: `https://example.test/c/${id}` });
+  const detail = (comments: ReturnType<typeof by>[]) => step(snapshot(), observed({ updatedAt: LATER, comments }), 'mine', ctx()).events[0]?.detail;
+  assert.deepEqual([detail([by(true, 'C_1')])?.bots, detail([by(true, 'C_1'), by(false, 'C_2')])?.bots], [true, false]);
+});
+
+test('the same step run twice gives the same event ids', () => {
+  const args = [snapshot(), observed({ updatedAt: LATER, ci: { state: 'failure', failing: ['check'] }, reviews: [review('R_1', 'CHANGES_REQUESTED')] }), 'mine', ctx()] as const;
+  assert.deepEqual(step(...args).events.map((e) => e.id), step(...args).events.map((e) => e.id));
+});

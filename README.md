@@ -20,3 +20,11 @@ Node 24 or later.
     npm ci
     npm run check
     npm test
+
+## Run
+
+Copy `settings.example.json` to `~/.config/vig-crew/settings.json` and fill it in. `gh` must be signed in as the login in that file.
+
+    npm run poll
+
+One poll: it reads the open PRs of the watched repos, keeps a snapshot of yours and of those asking for your review in the state folder you named in settings (`state.dir`), and appends what changed to `events.jsonl` there. The first poll of a repo records state and fires nothing. It exits 1 when a repo could not be read, and says why in `runs.jsonl`. To point it elsewhere: `npm run poll -- --settings <file> --state <folder>`.
