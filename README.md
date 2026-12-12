@@ -1,0 +1,22 @@
+# vig-crew
+
+An ecosystem of agent work for one engineer: a crew of Claude Code agents, skills and guards, plus script-first lanes that keep work moving all day.
+
+- **Watch PRs** and alert when CI fails, changes are requested, or a review is wanted.
+- **Prove changes**: reproduce a bug on base, show it gone on head, with before and after screenshots and video.
+- **Move your PRs to approval**: blockers, reviewer picks, drafted nudges, fix-ups on a local branch.
+- **Prepare reviews** for your team and others: prioritised, stack-aware, cheap passes first, every comment with its confidence and proof.
+
+Scripts do the noticing and bookkeeping. Models are called by scripts, for named steps, under caps. Nothing is posted as you without your OK.
+
+It is company agnostic: a settings file (`~/.config/vig-crew/settings.json`, see `settings.example.json`) decides what it watches and how it runs.
+
+Status: early. See `docs/plan.md` for where it stands and `docs/rfc.md` for the design.
+
+## Develop
+
+Node 24 or later.
+
+    npm ci
+    npm run check
+    npm test
