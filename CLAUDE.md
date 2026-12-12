@@ -5,7 +5,7 @@ One home for a whole ecosystem of agent work: the crew of agents, skills, workfl
 ## Pick up here
 
 1. Read `docs/plan.md`: the "Now" line and the step table say where things stand.
-2. Read `docs/rfc.md` for what and why. `docs/trace.md` maps the brief to both.
+2. Read `docs/rfc.md` for what and why. `docs/trace.md` maps the brief to both. `docs/carry-over.md` maps the earlier Night Shift plan onto this one and lists known gaps.
 3. Work one step at a time. Do not start a step past an open gate.
 
 ## Rules

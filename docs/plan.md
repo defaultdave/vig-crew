@@ -2,7 +2,7 @@
 
 The RFC (`docs/rfc.md`) owns what and why. This owns how and when. Each step has a gate; no step starts past an open gate.
 
-**Now:** step 0 done except open questions. Step 1 (poll) is next.
+**Now:** step 0 done except open questions. An audit of the docs against the Night Shift plan (`docs/carry-over.md`, section 4 gaps) comes before step 1.
 
 | Step | What | Model? | Gate (done when) | Status |
 |---|---|---|---|---|
