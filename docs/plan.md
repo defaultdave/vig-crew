@@ -2,7 +2,22 @@
 
 The RFC (`docs/rfc.md`) owns what and why. This owns how and when. Each step has a gate; no step starts past an open gate. A step that calls a model, runs unattended or moves private material into this repo also has a stop rule: a bar that, when hit, stops the work until the cause is fixed. Numbers marked (start) are guesses to calibrate.
 
-**Now:** step 0 is done: CI was green on the audit's PR, the first PR. Step 1 (poll) is built and its table tests pass. One live run on two of the owner's repos matched the GitHub pages, and a second run fired nothing new. Its gate closes when the owner has run it with their own settings file and agrees. Step 2 (notify, the schedule and the baseline) is next.
+**Now:** step 0 is done. Step 1 (poll) is built and its table tests pass; a live run on the owner's repos matched the GitHub pages, and a second run fired nothing new. Step 2 (notify, the schedule and the baseline) is next and has not been started.
+
+Pick up here:
+
+| What | State | Who |
+|---|---|---|
+| PR 1, the audit and the amended docs | open, CI green | owner to review and merge |
+| PR 2, poll, stacked on PR 1 | open, CI green | owner to review and merge after PR 1 |
+| Step 1 gate | open | owner runs `npm run poll` with their own settings file, which must now name `state.dir`, and agrees with what it kept |
+| Lint, a ruleset on `main`, a names check (RFC 9.10) | asked, not answered | owner. Suggested: oxlint, since the usual TypeScript lint plugin does not accept this compiler version yet; a ruleset that needs a PR and a green check; a names check in CI and before push |
+| A licence file | asked, not answered | owner |
+| The box at home (RFC 9.11) | asked, not answered | owner |
+| Bot comments: desk only, no notification | suggested for step 2, not answered | owner |
+| Build steps 7 and 8, or use the vendor features that overlap | compare on a real PR before step 7 | owner |
+
+The fixes made after the code review of poll have tests but were not reviewed again. Step 2 starts once PR 2 is merged and the step 1 gate is closed.
 
 | Step | What | Model? | Gate (done when) | Stop rule | Status |
 |---|---|---|---|---|---|
