@@ -130,6 +130,14 @@ test('on macOS a different case or Unicode form is the same folder; elsewhere it
   assert.equal(inside('/Work/Sandbox', '/work/sandbox/agent-git', 'linux'), false);
 });
 
+test('the default platform folds the way this machine\'s filesystem resolves case', () => {
+  const dir = tmp();
+  const upper = dir.toUpperCase();
+  const sameFolder = existsSync(upper) && statSync(upper).ino === statSync(dir).ino;
+  assert.equal(fold(dir) === fold(upper), sameFolder);
+  assert.equal(inside(dir, join(upper, 'agent-git')), sameFolder);
+});
+
 test('the launcher ignores SHELLOPTS, PS4 and BASH_ENV from the caller: nothing of theirs runs before the environment is cleared', () => {
   const marker = join(tmp(), 'ran');
   const hook = join(tmp(), 'bash-env.sh');

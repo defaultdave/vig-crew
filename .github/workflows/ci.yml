@@ -3,21 +3,28 @@ on:
   pull_request:
   push:
     branches: [main]
-permissions:
-  contents: read
+permissions: {}
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # Matrix legs show as `check (ubuntu-latest)` and `check (macos-latest)`; those are the required-check names.
   check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    name: check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 25
           cache: npm
@@ -32,7 +39,23 @@ jobs:
           npm ci
           npm run typecheck
           npm test
-      # The private list is an optional repo secret. Without it (or on a fork PR) only the generic patterns run.
+  # Its own job so the secret never meets npm code: no install, no cache, and src/names imports only node built-ins.
+  # The private list is an optional repo secret. Without it (or on a fork PR) only the generic patterns run.
+  names:
+    name: names
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 25
+          package-manager-cache: false
       - name: names
         env:
           NAMES_LIST: ${{ secrets.NAMES_LIST }}
@@ -50,4 +73,4 @@ jobs:
             case "$BASE" in ''|*[!0]*) ;; *) BASE=HEAD~1 ;; esac
             git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=HEAD~1
           fi
-          npm run names -- --base "$BASE"
+          node src/names/cli.ts --base "$BASE"

@@ -25,7 +25,11 @@ Node 24 or later.
     npm test
     npm run names
 
-`npm run lint` is oxlint (correctness rules, warnings denied; config in `.oxlintrc.json`). CI runs these on every PR as one job, `check`, with the names check last. The monitor under `tools/monitor` has its own `package.json`, so CI also runs `npm ci`, `npm run typecheck` and `npm test` there (the monitor's step runs before the names check).
+`npm run lint` is oxlint (correctness rules, warnings denied; config in `.oxlintrc.json`). CI runs these on every PR in the `check` job, on Linux and macOS. The monitor under `tools/monitor` has its own `package.json`, so `check` also runs `npm ci`, `npm run typecheck` and `npm test` there.
+
+### CI
+
+On every PR and every push to `main`: `check (ubuntu-latest)` and `check (macos-latest)` (type check, lint, tests, and the monitor's own checks), `names` (the names check, Linux only; see below), `analyze (javascript-typescript)` (CodeQL). On PRs only: `dependency-review` (fails on a high-severity advisory in a changed dependency; it needs the dependency graph turned on, see the owner steps below). CodeQL also runs weekly. `lint-workflows` (actionlint and zizmor) runs only when a PR or push changes something under `.github/`, so it is not a required check. Dependabot opens weekly updates for npm (root and `tools/monitor`) and GitHub Actions. `NAMES_LIST` is an optional repository secret the owner sets; only the `names` job sees it, and without it the check runs the generic patterns only.
 
 ### Names check
 
@@ -37,38 +41,50 @@ Two layers. The generic patterns are built in: a home directory (`/Users/<name>`
 
 Installs a git pre-push hook that runs the check, with your private list, on the commits being pushed (their messages and added lines, read from what git sends the hook), not on what is checked out. It leaves a pre-push hook it did not write alone. CI checks a PR against `main` and a push from the commit before it. It has no private list: it runs the generic patterns, and also the terms if you add them as a repository secret named `NAMES_LIST` (the file's contents). Fork PRs get no secrets, so they run the generic patterns only.
 
-### Ruleset on `main`
+### Owner steps on GitHub
 
-GitHub settings are changed by the owner, not by a script here. This requires a PR and a passing `check` (the CI job) before anything lands on `main`; run it once with `gh` signed in as an admin of the repo:
+Settings are changed by the owner, not by a script here. Do these in order, signed in with `gh` as an admin of the repo.
 
-    gh api repos/defaultdave/vig-crew/rulesets --method POST --input - <<'JSON'
-    {
-      "name": "main requires a PR and a green check",
-      "target": "branch",
-      "enforcement": "active",
-      "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
-      "bypass_actors": [],
-      "rules": [
+1. Turn on the dependency graph (Settings > Code security > Dependency graph), or `dependency-review` fails on every PR. Confirm it: `gh api repos/defaultdave/vig-crew/dependency-graph/sbom` returns 200 (not 404).
+2. Optionally add the `NAMES_LIST` secret (the private list's contents).
+3. Update the existing ruleset on `main`; do not create a second one. Find its id with `gh api repos/defaultdave/vig-crew/rulesets`, then replace it with a PUT on that id (a PUT replaces the whole ruleset, so the body below must carry every rule you want to keep). Replace `<id>` with the id. It requires a PR with one approval and the four checks `check (ubuntu-latest)`, `check (macos-latest)`, `analyze (javascript-typescript)` and `dependency-review`, blocks deletion and force pushes, and lets the repository admin role bypass in pull-request mode only. `integration_id` 15368 is GitHub Actions.
+
+        gh api repos/defaultdave/vig-crew/rulesets/<id> --method PUT --input - <<'JSON'
         {
-          "type": "pull_request",
-          "parameters": {
-            "required_approving_review_count": 0,
-            "dismiss_stale_reviews_on_push": false,
-            "require_code_owner_review": false,
-            "require_last_push_approval": false,
-            "required_review_thread_resolution": false
-          }
-        },
-        {
-          "type": "required_status_checks",
-          "parameters": {
-            "strict_required_status_checks_policy": false,
-            "required_status_checks": [{ "context": "check" }]
-          }
+          "name": "main requires a PR and a green check",
+          "target": "branch",
+          "enforcement": "active",
+          "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+          "bypass_actors": [{ "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request" }],
+          "rules": [
+            { "type": "deletion" },
+            { "type": "non_fast_forward" },
+            {
+              "type": "pull_request",
+              "parameters": {
+                "required_approving_review_count": 1,
+                "dismiss_stale_reviews_on_push": true,
+                "require_code_owner_review": false,
+                "require_last_push_approval": false,
+                "required_review_thread_resolution": false
+              }
+            },
+            {
+              "type": "required_status_checks",
+              "parameters": {
+                "strict_required_status_checks_policy": false,
+                "required_status_checks": [
+                  { "context": "check (ubuntu-latest)", "integration_id": 15368 },
+                  { "context": "check (macos-latest)", "integration_id": 15368 },
+                  { "context": "analyze (javascript-typescript)", "integration_id": 15368 },
+                  { "context": "dependency-review", "integration_id": 15368 },
+                  { "context": "names", "integration_id": 15368 }
+                ]
+              }
+            }
+          ]
         }
-      ]
-    }
-    JSON
+        JSON
 
 ## Run
 
