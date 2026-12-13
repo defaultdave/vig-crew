@@ -12,13 +12,20 @@ import { appendLines, appendRun } from './store.ts';
 import type { BaselineRun, RepoOutcome } from './store.ts';
 
 const DAY_MS = 86_400_000;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const ISO = /^\d{4}-\d{2}-\d{2}T/;
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const FULL = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$/;
 
-/** A date (`2026-12-11`, taken as midnight UTC) or a full ISO time. */
+/** Whether year, month and day name a real day: `2026-02-31` would otherwise roll over to March. */
+const real = (y: string, m: string, d: string): boolean => {
+  const t = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+  return t.getUTCFullYear() === Number(y) && t.getUTCMonth() === Number(m) - 1 && t.getUTCDate() === Number(d);
+};
+
+/** A date (`2026-12-11`, taken as midnight UTC) or a full time that names its zone (`Z` or `+02:00`). A time with no zone is refused, not read as local. */
 function parseTime(text: string, flag: string): Date {
-  const d = new Date(DATE.test(text) ? `${text}T00:00:00Z` : ISO.test(text) ? text : NaN);
-  if (Number.isNaN(d.getTime())) throw new Error(`${flag}: "${text}" is not a date like 2026-12-11`);
+  const m = DATE.exec(text) ?? FULL.exec(text);
+  const d = m && real(m[1] ?? '', m[2] ?? '', m[3] ?? '') ? new Date(DATE.test(text) ? `${text}T00:00:00Z` : text) : new Date(NaN);
+  if (Number.isNaN(d.getTime())) throw new Error(`${flag}: "${text}" is not a date like 2026-12-11, or a time with Z or an offset`);
   return d;
 }
 
@@ -45,7 +52,7 @@ export type BaselineDeps = { settings: Settings; stateDir: string; gh: Gh; now: 
 export function runBaseline(deps: BaselineDeps): BaselineRun {
   const repos: RepoOutcome[] = deps.settings.watch.repos.map((repo) => {
     try {
-      const lines = fetchRepo(deps.gh, repo, deps.window);
+      const lines = fetchRepo(deps.gh, repo, deps.window, deps.now);
       return { repo, result: 'ok', found: lines.length, written: appendLines(deps.stateDir, lines) };
     } catch (e) {
       const err = asGhError(e);

@@ -3,7 +3,7 @@
  * and `baseline-runs.jsonl`, one line per run saying how each repo went. Written by
  * `npm run baseline` only; appended and flushed to disk, never rewritten.
  */
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Reason } from '../gh.ts';
 import type { BaselineLine } from './fetch.ts';
@@ -70,4 +70,35 @@ export function appendLines(stateDir: string, lines: BaselineLine[]): number {
 /** Appends one line saying how a run went. */
 export function appendRun(stateDir: string, run: BaselineRun): void {
   appendText(stateDir, RUNS, `${JSON.stringify(run)}\n`);
+}
+
+const LOCK = 'baseline.lock';
+
+/**
+ * Runs `fn` while holding the baseline's own lock, so two baselines never write together. It is not the tick's
+ * lock: a backfill can take longer than that lock's limit, and it writes only the baseline files, so it never
+ * holds polling off or gets its lock broken. A lock whose process is gone is taken over.
+ * @param alive says whether a process id still runs
+ * @returns what `fn` returned, or `held` when another baseline is running
+ */
+export async function withBaselineLock<T>(stateDir: string, alive: (pid: number) => boolean, fn: () => T | Promise<T>): Promise<T | 'held'> {
+  mkdirSync(stateDir, { recursive: true });
+  const path = join(stateDir, LOCK);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      closeSync(openSync(path, 'wx'));
+      writeFileSync(path, `${process.pid}\n`);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      const pid = Number(readFileSync(path, 'utf8').trim());
+      if (attempt === 1 || (pid > 0 && alive(pid))) return 'held';
+      rmSync(path, { force: true });
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    rmSync(path, { force: true });
+  }
 }

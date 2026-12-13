@@ -3,14 +3,15 @@
  *   npm run baseline -- --until 2026-12-11            the 4 weeks (baseline.windowDays) before that date
  *   npm run baseline -- --since 2026-11-13 --until 2026-12-11
  *   npm run baseline                                  the last windowDays, up to now
- * Dates are midnight UTC; `--since` is included, `--until` is not. Running it again adds only what is new.
+ * Dates are midnight UTC; a full time must end in Z or an offset; `--since` is included, `--until` is not. Running it again adds only what is new.
  * Exit 0 when every watched repo was read, 1 when anything could not run.
  */
 import { parseArgs } from 'node:util';
 import { createGh } from '../gh.ts';
-import { withLock } from '../schedule/lock.ts';
+import { alive } from '../schedule/lock.ts';
 import { defaultPath, loadSettings } from '../settings.ts';
 import { runBaseline, windowOf } from './baseline.ts';
+import { withBaselineLock } from './store.ts';
 
 try {
   const { values } = parseArgs({ options: { settings: { type: 'string' }, state: { type: 'string' }, since: { type: 'string' }, until: { type: 'string' } } });
@@ -18,9 +19,9 @@ try {
   const stateDir = values.state ?? process.env.VIG_CREW_STATE ?? settings.state.dir;
   const now = new Date();
   const window = windowOf(values, now, settings.baseline.windowDays);
-  const run = await withLock(stateDir, 'baseline', now, () => runBaseline({ settings, stateDir, gh: createGh(), now: () => new Date(), window }));
+  const run = await withBaselineLock(stateDir, alive, () => runBaseline({ settings, stateDir, gh: createGh(), now: () => new Date(), window }));
   if (run === 'held') {
-    console.error('baseline did not start: another run holds the lock');
+    console.error('baseline did not start: another baseline is running');
     process.exitCode = 1;
   } else {
     const written = run.repos.reduce((n, r) => n + r.written, 0);
