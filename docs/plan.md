@@ -37,7 +37,7 @@ A second review of poll (2026-12-12) confirmed 17 of 19 findings, and each is fi
 | 9 | Schedule the agent lanes: time limits, `STOP`, reply grammar, a minimal weekly check. Poll and notify are already on the schedule (step 2). Read-only lanes run on the schedule; a lane that writes or runs code runs only when the owner has queued it (RFC 5.6) | no; the trap test and the scheduled lanes call one through `ask` | A day and a night with no duplicate and no missed alert; a second start is refused; an induced failure (signed out) and a missed window each show on the desk as "could not run", and nothing else ran; `stop` halts every lane but poll and notify, and `resume` clears it; `pause until` ends on its date; a step held past its time limit is killed and shows as "could not run"; the day cap hit with a stub halts dispatch; the weekly check runs once; a reply from anyone but the owner starts nothing; the trap test passes from `launchd` before any agent lane is scheduled | A duplicate or a missed alert not explained within a day; two days running over the day cap; a "could not run" that did not reach the desk | todo |
 | 10 | Overnight planning lane; the points target, measured against the baseline kept since step 2. Starting answer for planning: ticket readiness (script) and briefs (agent), RFC 9.3 | yes (briefs); the measure is a script | Written before the step starts, once RFC 9.3 and 9.5 are answered | Written with the gate | todo |
 | 11 | Absorb vig: inventory, move the remaining reusable pieces one at a time with a scrub check, slim vig to a private overlay. The earlier plan's reuse, prove, fix, leave list is the checklist | no | Install from vig-crew plus overlay gives the same `~/.claude` as today; every RFC 4 row is moved, left in the overlay or retired, on record | A name, path or private detail found in a moved piece after it is pushed: stop moving pieces until the scrub check catches that kind | todo |
-| 12 | Work machine. First the day-one asks from the earlier plan, then settings for work, a work overlay, adapters, a numbered change file to ingest it. Record the tool versions and what the org enforces | no; the trap test calls one | Asks answered, refused or waiting, in writing; the trap test passes on that machine at its real paths; dry run in a temp home with nothing from the personal overlay installed; review-side events, reviewer picks and a nudge shown right once on live PRs | The traps are not blocked by mechanisms the owner controls: nothing runs unattended there until they are | todo |
+| 12 | The second machine. First the day-one asks from the earlier plan, then settings for it, a second overlay, adapters, a numbered change file to ingest it. Record the tool versions and what the org enforces | no; the trap test calls one | Asks answered, refused or waiting, in writing; the trap test passes on that machine at its real paths; dry run in a temp home with nothing from the personal overlay installed; review-side events, reviewer picks and a nudge shown right once on live PRs | The traps are not blocked by mechanisms the owner controls: nothing runs unattended there until they are | todo |
 
 Rules that hold for every step:
 
@@ -46,7 +46,7 @@ Rules that hold for every step:
 - Each step adds the settings it needs to the loader, the example and the tests.
 - An open question in RFC 9 holds only the step named beside it.
 - At home the owner cannot review their own PRs. Unless a second identity is set up, review-side events, reviewer picks and nudges are proven on fixtures there; their live proof is at step 12.
-- The day-one asks for the work machine take the longest to answer. They can be sent at any time; step 12 does not start without the answers.
+- The day-one asks for the second machine take the longest to answer. They can be sent at any time; step 12 does not start without the answers.
 
 ## Deferred (no step yet)
 
@@ -54,10 +54,10 @@ Each item comes back only when its condition is met, as a step with its own gate
 
 | What | Comes back when |
 |---|---|
-| The box: a container or VM with no GitHub route | Decided 2026-12-13: built at home before step 7 (#17). Still needed before any lane runs code from a PR the owner did not write (review tier 3, proof on other people's PRs), and before a code-writing lane runs unattended at work |
+| The box: a container or VM with no GitHub route | Decided 2026-12-13: built at home before step 7 (#17). Still needed before any lane runs code from a PR the owner did not write (review tier 3, proof on other people's PRs), and before a code-writing lane runs unattended on the second machine |
 | Build lane: unattended builds to a local branch | The fix-up lane has met its gate and the owner wants it |
 | Stack slots with leases, template databases | Two proof runs must run at once |
-| Draft PRs opened by the system; a publisher script | Written approval at work; the split-runner shape in RFC 4 is proven again |
+| Draft PRs opened by the system; a publisher script | Written approval on the second machine; the split-runner shape in RFC 4 is proven again |
 | Two-way chat, outbox with send, ticket movement, free-text notes on an item, a fresh session from one item's files, PR labels as a transport | The reply grammar (step 9) has a clean record |
 | Tracker and chat digest | The work adapters exist (step 12) |
 | Full weekly check, the self-improvement loop (at most 3 small diffs a week), the monthly prune | Step 9 has run for a week and there is data to check |
@@ -144,3 +144,4 @@ When the answer to a decision is a name that is not already public (a workspace,
 | 2026-12-13 | A PR opened by a coding agent in a repo the owner owns counts as the owner's; settings list which agent logins count (#16). Changes RFC 5.4 roles when built | owner |
 | 2026-12-13 | The box (RFC 9.11): wanted at home, built before step 7 (#17) | owner |
 | 2026-12-13 | A read-only tracker adapter moves up beside step 5, GitHub issues first (#42). The lead and planning backlog (#43 to #51) has no step until the owner picks one; team views measure flow, never people | owner |
+| 2026-12-13 | The docs call the second place this runs "the second machine" (#10) | owner |

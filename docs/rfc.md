@@ -21,7 +21,7 @@ Unattended overnight building, the centre of the earlier plan, performed worst a
 4. **Prepare reviews** for your team and other teams: priority order, stack-aware, cheap passes first, comments with confidence and proof. You post.
 5. **Run all day**, and keep running overnight for slower work: proof runs, review prep, fix-ups, planning.
 6. **Scripts first.** A model is called only by a script, for a named step, under a cap.
-7. **Company agnostic.** Nothing in the code names a company, client, person, repo or team. The tools it is built on are the stack in section 6; chat and tracker sit behind a small adapter that settings switch on. A settings file decides what it watches, how it alerts and how it runs the app. The same repo runs at home and at work.
+7. **Company agnostic.** Nothing in the code names a company, client, person, repo or team. The tools it is built on are the stack in section 6; chat and tracker sit behind a small adapter that settings switch on. A settings file decides what it watches, how it alerts and how it runs the app. The same repo runs at home and on the second machine.
 8. **Measured.** Points or tickets moved per sprint, against your own baseline, is the number that says whether this works.
 
 ## 3. Non-goals
@@ -49,7 +49,7 @@ What already exists and becomes part of vig-crew:
 | Standards and rules | vig `global/standards`, `global/rules` | Shipped as the default rule set; a project's own files override |
 | New: poll, notify, proof, my PRs, review queue, fix-ups, schedule | this RFC | Script-first lanes around the crew |
 
-**Decided 2026-12-11: absorb with a private overlay.** vig-crew becomes the source of record for everything reusable. Pieces move in one at a time, each scrubbed of names, paths and private material, with a test or check where it has one. A lane brings in the pieces it calls before it uses them; the absorb step moves the rest. Personal pieces (the personal assistant, vault paths, anything specific to one company) stay in a private overlay: vig, slimmed down, installed on top of vig-crew. The work machine gets vig-crew plus a work overlay, never the personal one.
+**Decided 2026-12-11: absorb with a private overlay.** vig-crew becomes the source of record for everything reusable. Pieces move in one at a time, each scrubbed of names, paths and private material, with a test or check where it has one. A lane brings in the pieces it calls before it uses them; the absorb step moves the rest. Personal pieces (the personal assistant, vault paths, anything specific to one company) stay in a private overlay: vig, slimmed down, installed on top of vig-crew. The second machine gets vig-crew plus a second overlay, never the personal one.
 
 ## 5. The new lanes
 
@@ -176,7 +176,7 @@ One settings file per machine, outside the repo by default (`~/.config/vig-crew/
 - **policy:** which actions are allowed (all drafts by default), and what may start a lane.
 - **measure:** sprint length and the points-per-sprint target.
 
-Code reads settings; beyond the stack in section 6 it never assumes a host, vendor, path or name. Ingesting it at work is writing that file and, where the company has its own tracker or chat, adding an adapter behind the same small interface.
+Code reads settings; beyond the stack in section 6 it never assumes a host, vendor, path or name. Ingesting it on the second machine is writing that file and, where the company has its own tracker or chat, adding an adapter behind the same small interface.
 
 ### 5.8 Safety
 
@@ -235,7 +235,7 @@ Each question holds only the step named beside it. An answered question stays in
 
 1. Which public repo stands in for other teams' PRs in the review lane? (step 7)
 2. Answered 2026-12-11: the chat route depends on the local setup, so settings name it (which channel adapter, and the keychain item that holds its address). Nothing about it is fixed in code.
-3. Overnight planning: planning what, from where (GitHub issues at home, the tracker at work)? Starting answer, from the earlier plan: a scripted readiness check on open tickets, a brief for each that passes, and a drafted question in the outbox for each that fails. (step 10)
+3. Overnight planning: planning what, from where (GitHub issues at home, the tracker on the second machine)? Starting answer, from the earlier plan: a scripted readiness check on open tickets, a brief for each that passes, and a drafted question in the outbox for each that fails. (step 10)
 4. Thresholds and caps. Starting guesses, all in settings: polls every 5 minutes by day and 30 by night, the day from 08:00 to 19:00, `stalled` after 24 quiet hours. Caps are still to set. (caps: step 4)
 5. Points: where the number comes from at home, where there is no tracker. GitHub issue labels are a candidate. (step 10)
 6. Overlay mechanics: how the private overlay installs on top (symlinks into `~/.claude` as vig does today, or a layered install), and the order pieces move in. (step 11)
@@ -243,4 +243,4 @@ Each question holds only the step named beside it. An answered question stays in
 8. Answered 2026-12-11: local lanes run only while the machine is on and awake, and that is accepted. A gap shows on the desk as a missed window (5.10); no other host is planned.
 9. Answered 2026-12-11: state lives in a local folder of the owner's choosing, named in settings (5.3, 5.7).
 10. Answered 2026-12-13: all three. A linter (oxlint, since the usual TypeScript linter does not yet accept TypeScript 7), a ruleset on `main` that requires a PR and a green check, and a names check in CI and before a push. None is built yet (5.9 still says what CI runs today).
-11. Answered 2026-12-13: wanted at home, built before step 7. It is still needed before review tier 3, before any proof run on a PR the owner did not write, and before a code-writing lane runs unattended at work.
+11. Answered 2026-12-13: wanted at home, built before step 7. It is still needed before review tier 3, before any proof run on a PR the owner did not write, and before a code-writing lane runs unattended on the second machine.

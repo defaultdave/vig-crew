@@ -10,7 +10,7 @@ Where the audit found a line that pointed at something the RFC or plan did not h
 |---|---|
 | An overnight system; daytime stays as it is until a late stage | A daytime system that also runs overnight; night leans to planning, proof runs, review prep, fix-ups |
 | Centre: unattended builds that end in draft PRs | Centre: noticing (PR watch), proving (before/after evidence), preparing (reviews, fix-ups). Builds are a later lane |
-| Built on the work machine, home only for plumbing tests | Built and honed at home on personal projects, then ingested at work through settings |
+| Built on the second machine, home only for plumbing tests | Built and honed at home on personal projects, then ingested on the second machine through settings |
 | Tokens are scarce; a small fixed ceiling for anything that is not live work | Home tokens on the subscription are fine to spend; the cost log still runs, and ratios carry to work where totals do not |
 | A plan for one setup | One public repo that becomes the whole agent ecosystem; personal pieces in a private overlay |
 | Screenshots arrive at stage 3, reproduction and video at stage 4 | Proof is the top need and is built right after the watcher (plan steps 3-4) |
@@ -46,12 +46,12 @@ What stays the same, and what holds each rule in place:
 
 | # | Old line | In vig-crew |
 |---|---|---|
-| 1 | Settle unknowns first: billing, approvals, proof media storage, safe headless runs | **Kept for work**: plan step 12 starts with the asks and the trap test on that machine. At home, billing and approvals are moot; the safe-headless check applies to every agent lane (gap 7) |
+| 1 | Settle unknowns first: billing, approvals, proof media storage, safe headless runs | **Kept for the second machine**: plan step 12 starts with the asks and the trap test on that machine. At home, billing and approvals are moot; the safe-headless check applies to every agent lane (gap 7) |
 | 2 | Prove the pipeline attended on real tickets before scheduling | **Kept as a rule**: each lane's gate is live work (plan steps 3-8) before step 9 schedules anything. Its second half, no paid re-runs of finished work, is **relaxed at home**, where replaying a fixed bug is how the proof lane is practised; it applies again where tokens are paid for (RFC 5.10) |
 | 3 | First overnight work is read-only | **Kept**: steps 1-8 build lanes that are read-only or stop at a local branch, and step 9 puts only read-only lanes on the schedule. A lane that writes or runs code runs when the owner has queued it (RFC 5.6) |
 | 4 | Overnight builds to a local branch | **Deferred**: a build lane comes later, rebuilt as script-driven steps from the ideas in `/senior --loop`. Fix-ups (step 8) are the first code-writing lane |
 | 5 | Real runtime: slots, reproduction, video | **Promoted, narrowed**: the proof lane (steps 3-4) runs base and head side by side. Full stack slots with leases are deferred |
-| 6 | Draft PRs opened by the system | **Deferred**: needs approval at work; at home the owner opens PRs |
+| 6 | Draft PRs opened by the system | **Deferred**: needs approval on the second machine; at home the owner opens PRs |
 | 7 | Daytime lane and two-way Slack | **Promoted**: the day is the main use. Slack DM alerts at step 2; two-way chat is on the plan's deferred list |
 | 8 | The orchestrator is a script, one short session per step | **Kept**, core (RFC 2.6, 5.1; one item and one short foreground call per step is RFC 6) |
 | 9 | "Could not run" is a result that holds the work | **Kept**: RFC 5.10, an event in 5.4, the desk's always-there block in 5.5, and the gates of steps 1, 2 and 9. Gap 1 |
@@ -73,12 +73,12 @@ The runner's own parts: preflight is RFC 5.10 (gap 10). Pick, or what starts wor
 
 | Old stage | In vig-crew |
 |---|---|
-| 0 Answers before building | At home: the trap test is done, and billing and approvals are moot. Not done at home: the running baseline (now RFC 8, gap 16). Lane sizing and its decision rule went with the build lane: the order here was set by decision, without the count. At work: step 12, which starts with the asks, the answers and the trap test there. The asks take the longest and can be sent at any time |
+| 0 Answers before building | At home: the trap test is done, and billing and approvals are moot. Not done at home: the running baseline (now RFC 8, gap 16). Lane sizing and its decision rule went with the build lane: the order here was set by decision, without the count. On the second machine: step 12, which starts with the asks, the answers and the trap test there. The asks take the longest and can be sent at any time |
 | 1 Build the pipeline and pilot on live tickets | Spread across steps 1-8: each lane's gate is a live pilot. The spine (cost row, caps summed between calls, `STOP`) and the stubbed plumbing tests come first, with the `ask` wrapper at the front of step 4 (gap 13). Resume after a kill is in step 1's gate for the poll; for a lane it is in no gate yet. The 5 seeded bad diffs are in step 8's gate (gap 12). Changed: 5 pilot tickets became 3 fix-up cases, and the per-case record (minutes, cost by step, rounds) is not kept. Two measured facts to carry into the wrapper: a cold call costs a few cents of base context, so few steps per item; a single call's cap can overshoot, so the wrapper's sum is the limit |
 | 2 Read-only night shift (review prep, briefs, digest, report) | Review prep: step 7, with the pass bar (half the drafted comments usable) in its gate. Report: `desk.md` (step 2). Ticket readiness and briefs: step 10's starting answer (gap 5). Comms digest: PR events cover GitHub; tracker and chat digest deferred. Trigger: step 9 has the lock, time limits and the missed-window record; the window guard became day and night hours in settings; a sleeping Mac runs nothing, which is accepted (RFC 9.8); a check from off the machine is deferred (gap 15); a script that calls a model is started from a terminal or the scheduler (RFC 5.8). Preflight: RFC 5.10 (gap 10). The two induced-failure tests (a broken preflight item, the cap hit with a stub) are in step 9's gate, with a missed window. Not carried: the bar that review time per PR is no worse than the baseline, since there is no baseline at home (gap 16). Changed: the exit bar of 10 working nights is now a day and a night. The exit option stands: after any gate the owner may stop there |
 | 3 Overnight builds to a local branch | Deferred (build lane). Fix-ups at step 8 are the narrow first version, under the draft gate: a size stop, at most 2 fix rounds, checks by class. The checks the earlier morning command ran before a push (rebase, re-run the gates, no branch or PR already there) are not planned; the owner pushes by hand |
 | 4 Runtime: slots, repro, video | Repro and video: steps 3-4. Slots with leases, template databases: deferred. What two copies side by side still need is in RFC 5.2 and step 3's gate: own port, own seeded data, the owner's running app left alone, nothing left behind by a killed run |
-| 5 Draft PRs | Deferred; needs approval at work. Two of its rules are kept: flood control became limits on what each lane puts in front of the owner (RFC 5.7), and an infra failure is told apart from one the diff caused (step 6), so it does not start a fix-up |
+| 5 Draft PRs | Deferred; needs approval on the second machine. Two of its rules are kept: flood control became limits on what each lane puts in front of the owner (RFC 5.7), and an infra failure is told apart from one the diff caused (step 6), so it does not start a fix-up |
 | 6 Daytime lane, two-way comms, ticket movement | Alerts: step 2. Reply grammar, with `retry`, `stop`, `pause until` and `resume`: step 9. Outbox with send and ticket movement: deferred. Pausing when reports go unread: not carried; `pause until` covers time away |
 | 7 Scale and full self-improvement | Deferred; see the plan's deferred list. Self-improvement basics are gap 4 |
 
@@ -128,11 +128,11 @@ Spend rules 1, 2, 5 and 6 apply everywhere. Rules 3 (no re-runs of finished work
 
 ### Section 10. Day-one asks
 
-**Kept for work**, unchanged. Plan step 12 now starts with them; they take the longest to answer and can be sent before it. Urgent for the proof lane at work: where screenshots and video may be stored (ask 16). Seeded test users are urgent too; they come from the earlier plan's open question 8, not from the asks.
+**Kept for the second machine**, unchanged. Plan step 12 now starts with them; they take the longest to answer and can be sent before it. Urgent for the proof lane on the second machine: where screenshots and video may be stored (ask 16). Seeded test users are urgent too; they come from the earlier plan's open question 8, not from the asks.
 
 ### Sections 11-13. Decisions, open questions, spikes
 
-Decisions 1-7 still stand for the work machine. Two also bite at home: whether the laptop stays awake overnight (RFC 9.8), and who judges "usable" (the owner, in the gates of steps 7 and 8).
+Decisions 1-7 still stand for the second machine. Two also bite at home: whether the laptop stays awake overnight (RFC 9.8), and who judges "usable" (the owner, in the gates of steps 7 and 8).
 
 The earlier open questions, one by one:
 
@@ -144,7 +144,7 @@ The earlier open questions, one by one:
 7. CI flake policy: kept for steps 6 and 8.
 8. What a repo must provide to be cheap to run: RFC 5.7 `apps`.
 
-Spikes: 1 is done at home; 2 (the box) and 3 (two stacks with a cloned database) are deferred; 4 (a clip under 10 MB) and 5 (evidence storage and who can open it) are in step 3's gate; 6 is for work.
+Spikes: 1 is done at home; 2 (the box) and 3 (two stacks with a cloned database) are deferred; 4 (a clip under 10 MB) and 5 (evidence storage and who can open it) are in step 3's gate; 6 is for the second machine.
 
 ### Appendices
 
