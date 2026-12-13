@@ -21,6 +21,8 @@ export type Observed = {
   title: string;
   url: string;
   author: string;
+  /** The author is a Bot (an App), as GraphQL's `__typename` says. */
+  authorBot: boolean;
   state: PrState;
   isDraft: boolean;
   createdAt: string;
@@ -118,4 +120,6 @@ export type PollState = {
   away: Record<string, string>;
   /** Outages still open, by repo or `*`, so `could_not_run` fires once per outage. */
   outages: Record<string, { reason: Reason; since: string }>;
+  /** The agent logins each repo was last read with, so a login added to settings is told apart from a new PR (RFC 5.4). */
+  agents: Record<string, string[]>;
 };

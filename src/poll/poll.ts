@@ -10,7 +10,7 @@ import type { Gh, Reason } from '../gh.ts';
 import type { Settings } from '../settings.ts';
 import { step } from './events.ts';
 import type { StepContext } from './events.ts';
-import { LIST_QUERY, NODES_QUERY, VIEWER_QUERY, parsePr, rec, roleOf } from './observe.ts';
+import { LIST_QUERY, NODES_QUERY, VIEWER_QUERY, agentsFor, parsePr, rec, roleOf } from './observe.ts';
 import { appendEvents, appendRun, clearPending, readPending, readPollState, readSnapshots, repairLog, writePending, writePollState, writeSnapshot } from './state.ts';
 import type { Pending } from './state.ts';
 import type { Observed, PollEvent, PollState, PrSnapshot, RepoResult, RunRecord } from './types.ts';
@@ -83,14 +83,16 @@ function isBaseline(state: PollState, repo: string, keptCount: number): boolean 
 function readRepo(deps: PollDeps, repo: string, base: Omit<StepContext, 'baseline'>, state: PollState): { events: PollEvent[]; next: PrSnapshot[]; open: number } {
   const open = listOpen(deps.gh, repo);
   const kept = new Map(readSnapshots(deps.stateDir, repo).map((s) => [s.id, s]));
-  const ctx: StepContext = { ...base, baseline: isBaseline(state, repo, kept.size) };
+  const before = state.agents[repo] ?? [];
+  const ctx: StepContext = { ...base, baseline: isBaseline(state, repo, kept.size), newAgents: agentsFor(base.me, repo).filter((a) => !before.includes(a)) };
   const listed = new Set(open.map((p) => p.id));
   const gone = [...kept.values()].filter((s) => s.state === 'open' && !listed.has(s.id));
   const events: PollEvent[] = [];
   const next: PrSnapshot[] = [];
   for (const pr of [...open, ...lookUp(deps.gh, gone, repo)]) {
     const prev = kept.get(pr.id) ?? null;
-    const role = roleOf(pr, ctx.me) ?? prev?.role;
+    // A kept PR of the owner's is never demoted: it keeps its role until merged or closed, whatever settings say now.
+    const role = prev?.role === 'mine' ? 'mine' : (roleOf(pr, ctx.me) ?? prev?.role);
     if (!role) continue;
     const result = step(prev, pr, role, ctx);
     events.push(...result.events);
@@ -137,6 +139,7 @@ function apply(deps: PollDeps, state: PollState, pending: Pending, log: (events:
   for (const snapshot of pending.next) writeSnapshot(deps.stateDir, snapshot);
   state.firstRead[pending.repo] ??= pending.at;
   delete state.away[pending.repo];
+  if (pending.agents) state.agents[pending.repo] = pending.agents;
   delete state.outages[pending.repo];
   writePollState(deps.stateDir, state);
   clearPending(deps.stateDir);
@@ -211,7 +214,7 @@ function pollOnce(deps: PollDeps): RunRecord {
     }
     // Journalled first and applied per repo: a poll killed on a later repo leaves this one whole.
     // A state folder that cannot be written is not an outage on GitHub: it ends the run, and the journal stays for the next.
-    const pending: Pending = { repo, at, events: read.events, next: read.next };
+    const pending: Pending = { repo, at, events: read.events, next: read.next, agents: agentsFor(who, repo) };
     writePending(deps.stateDir, pending);
     apply(deps, state, pending, log);
     repos.push({ repo, result: 'ok', open: read.open, kept: read.next.length });

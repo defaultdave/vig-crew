@@ -60,7 +60,7 @@ export async function runSetup(io: SetupIO, path: string, start: Draft): Promise
     const current = q.current(draft);
     // Enter keeps a value already in the file exactly as it is; a value not there yet is stored from its default.
     const kept = getIn(draft, q.path) !== undefined;
-    const next = await askUntil(io, `  [${current}]: `, (a) => (a.trim() === '' ? (kept ? draft : q.apply(draft, current)) : q.apply(draft, a)));
+    const next = await askUntil(io, `  [${current}]: `, (a) => (a.trim() === '' ? (kept ? (q.check?.(draft), draft) : q.apply(draft, current)) : q.apply(draft, a)));
     if (next === null) return stop();
     draft = next;
   }

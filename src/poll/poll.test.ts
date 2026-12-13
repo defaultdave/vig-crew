@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { GhError, classify, createGh } from '../gh.ts';
 import type { Gh, Reason, Spawned } from '../gh.ts';
 import { parseSettings } from '../settings.ts';
+import type { AgentRule } from '../settings.ts';
 import { ME, REPO, rawPr, rawRequest, rawReview } from './fixtures.ts';
 import { LIST_QUERY, NODES_QUERY, VIEWER_QUERY, parsePr } from './observe.ts';
 import { runPoll } from './poll.ts';
@@ -28,9 +29,10 @@ const fakeGh = (world: World): Gh => (query, variables) => {
 function harness() {
   const stateDir = mkdtempSync(join(tmpdir(), 'vig-crew-poll-'));
   let repos = [REPO];
+  let agents: AgentRule[] = [];
   let minute = 0;
   const poll = (world: World) => {
-    const settings = parseSettings({ who: ME, state: { dir: stateDir }, watch: { repos } });
+    const settings = parseSettings({ who: { ...ME, agents }, state: { dir: stateDir }, watch: { repos } });
     return runPoll({ settings, stateDir, gh: fakeGh(world), now: () => new Date(Date.UTC(2026, 0, 5, 9, minute++)) });
   };
   const lines = (file: string): Raw[] => {
@@ -40,7 +42,10 @@ function harness() {
   const watch = (next: string[]): void => {
     repos = next;
   };
-  return { stateDir, poll, watch, types: () => lines('events.jsonl').map((e) => e.type), lines };
+  const trust = (next: AgentRule[]): void => {
+    agents = next;
+  };
+  return { stateDir, poll, watch, trust, types: () => lines('events.jsonl').map((e) => e.type), lines };
 }
 
 const OTHER = 'example-org/other';
@@ -355,4 +360,56 @@ test("GitHub's answer is read as RFC 5.4 says, and a list cut short is refused",
   const h = harness();
   const run = h.poll({ open: [rawPr()], more: [rawPr({ id: 'PR_2', number: 2 })], cursor: null });
   assert.deepEqual([run.result, run.reason], ['could_not_run', 'bad_answer'], 'a next page with no cursor');
+});
+
+const AGENT = 'example-agent';
+const OWNED = `${ME.login}/app`;
+const agentPr = (over: Raw = {}): Raw => rawPr({ author: { __typename: 'Bot', login: AGENT }, ...over });
+
+test("an agent's PR is the owner's only in the owner's repo, as a Bot, and only if listed", () => {
+  const rule = (...repos: string[]): AgentRule[] => [{ login: AGENT, repos }];
+  const rows: [string, string, Raw, AgentRule[], string[]][] = [
+    ['in a repo the owner owns', OWNED, agentPr(), rule(OWNED), ['ci_failed']],
+    ['owner compared without regard to case', `${ME.login.toUpperCase()}/app`, agentPr(), rule(`${ME.login}/app`), ['ci_failed']],
+    ['in someone else\'s repo', REPO, agentPr(), rule(OWNED), []],
+    ['an owned repo that is not listed', `${ME.login}/test-bed`, agentPr(), rule(OWNED), []],
+    ['not listed', OWNED, agentPr(), [], []],
+    ['same login as a plain user', OWNED, rawPr({ author: { __typename: 'User', login: AGENT } }), rule(OWNED), []],
+  ];
+  for (const [name, repo, pr, agents, want] of rows) {
+    const h = harness();
+    h.watch([repo]);
+    h.trust(agents);
+    h.poll({ open: [pr] });
+    h.poll({ open: [{ ...pr, ...failing }] });
+    assert.deepEqual(h.types(), want, name);
+  }
+});
+
+test('a login added to settings later is read quietly, and the next real change fires', () => {
+  for (const [name, kept] of [['never kept before', false], ['kept for a review request', true]] as const) {
+    const h = harness();
+    h.watch([OWNED]);
+    h.poll({ open: [] });
+    const asks = { reviewRequests: { totalCount: 1, nodes: [rawRequest('RR_1', ME.login)] } };
+    h.poll({ open: kept ? [agentPr({ ...asks })] : [] });
+    h.trust([{ login: AGENT, repos: [OWNED] }]);
+    h.poll({ open: [agentPr({ ...failing, ...(kept ? asks : {}) })] });
+    assert.deepEqual(h.types(), kept ? ['review_requested'] : [], `${name}: the read after the change`);
+    h.poll({ open: [agentPr({ ...failing, headRefOid: 'head2', ...(kept ? asks : {}) })] });
+    assert.deepEqual(h.types(), kept ? ['review_requested', 'ci_failed'] : ['ci_failed'], `${name}: a later change`);
+  }
+});
+
+test("removing an agent from settings leaves a kept PR of the owner's with its role", () => {
+  const h = harness();
+  h.watch([OWNED]);
+  h.trust([{ login: AGENT, repos: [OWNED] }]);
+  const asks = { reviewRequests: { totalCount: 1, nodes: [rawRequest('RR_1', ME.login)] } };
+  h.poll({ open: [] });
+  h.poll({ open: [agentPr(asks)] });
+  h.trust([]);
+  h.poll({ open: [agentPr(asks)] });
+  h.poll({ open: [agentPr({ ...asks, ...failing })] });
+  assert.deepEqual(h.types(), ['review_requested', 'ci_failed']);
 });

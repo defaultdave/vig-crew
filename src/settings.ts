@@ -2,8 +2,16 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+/** One agent and the repos where its PRs count as the owner's. The login is `slug`, `app/slug` or `slug[bot]`; each repo is owned by `who.login`. */
+export type AgentRule = { login: string; repos: string[] };
+
 export type Settings = {
-  who: { login: string; teams: string[] };
+  who: {
+    login: string;
+    teams: string[];
+    /** Coding agents whose PRs, in the listed repos, count as the owner's (RFC 5.4). */
+    agents: AgentRule[];
+  };
   /** Where state, the desk, the outbox and evidence are kept: a folder of the owner's choosing, outside the repo. */
   state: { dir: string };
   watch: {
@@ -42,6 +50,7 @@ const REPO = /^[\w.-]+\/[\w.-]+$/;
 /** Checked by type first: `true >= 1` and `"5" >= 1` hold in JavaScript, and `[["o/r"]]` passes a regex test. */
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isName = (v: unknown): v is string => typeof v === 'string' && REPO.test(v);
+const AGENT = /^(app\/)?[\w.-]+(\[bot\])?$/;
 
 /** Expands a leading `~` and makes the path absolute. */
 const expand = (path: string): string => resolve(path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path);
@@ -54,6 +63,18 @@ export function parseSettings(raw: unknown): Settings {
   if (typeof s.who?.login !== 'string' || !s.who.login) errors.push('who.login: required');
   const teams = s.who?.teams ?? [];
   if (!Array.isArray(teams) || teams.some((t) => !isName(t))) errors.push('who.teams: list of "org/team"');
+
+  const agents = s.who?.agents ?? [];
+  const ownerOf = (repo: string): string => repo.split('/')[0]?.toLowerCase() ?? '';
+  if (!Array.isArray(agents)) errors.push('who.agents: list of { "login", "repos" }');
+  else {
+    for (const a of agents as Partial<AgentRule>[]) {
+      const shown = JSON.stringify(a);
+      if (typeof a?.login !== 'string' || !AGENT.test(a.login)) errors.push(`who.agents: ${shown} needs a login as "slug", "app/slug" or "slug[bot]"`);
+      else if (!Array.isArray(a.repos) || a.repos.length === 0 || a.repos.some((r) => !isName(r))) errors.push(`who.agents: ${shown} needs repos, a list of "owner/repo"`);
+      else if (typeof s.who?.login === 'string' && a.repos.some((r) => ownerOf(r) !== s.who!.login.toLowerCase())) errors.push(`who.agents: ${shown} lists a repo not owned by who.login`);
+    }
+  }
 
   const dir = s.state?.dir;
   if (typeof dir !== 'string' || !dir) errors.push('state.dir: required, a folder outside the repo');
@@ -89,7 +110,7 @@ export function parseSettings(raw: unknown): Settings {
   if (!(isNum(windowDays) && Number.isInteger(windowDays) && windowDays >= 1 && windowDays <= 366)) errors.push('baseline.windowDays: a whole number of days, 1 to 366');
 
   if (errors.length) throw new Error(`settings:\n  ${errors.join('\n  ')}`);
-  return { who: { login: s.who!.login, teams }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat }, schedule: { tickSeconds }, baseline: { windowDays } };
+  return { who: { login: s.who!.login, teams, agents }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat }, schedule: { tickSeconds }, baseline: { windowDays } };
 }
 
 export function loadSettings(path = defaultPath()): Settings {

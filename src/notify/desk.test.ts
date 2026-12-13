@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { parseSettings } from '../settings.ts';
 import { ME, REPO, snapshot } from '../poll/fixtures.ts';
 import type { PollEvent, PrSnapshot, RunRecord } from '../poll/types.ts';
 import { doneSince, escapeMd, local, renderDesk } from './desk.ts';
@@ -11,7 +12,7 @@ const at = (day: number, hour: number, minute = 0): Date => new Date(2026, 0, da
 const iso = (day: number, hour: number): string => at(day, hour).toISOString();
 
 const desk = (over: Partial<DeskInput> = {}): string =>
-  renderDesk({ now: at(6, 9), settings: settingsFor('/state'), snapshots: [], events: [], runs: [], poll: { firstRead: {}, away: {}, outages: {} }, notify: { handled: [], mac: { failure: null, unsent: [] }, chat: { failure: null, unsent: [] }, awayCheck: null }, ...over });
+  renderDesk({ now: at(6, 9), settings: settingsFor('/state'), snapshots: [], events: [], runs: [], poll: { firstRead: {}, away: {}, outages: {}, agents: {} }, notify: { handled: [], mac: { failure: null, unsent: [] }, chat: { failure: null, unsent: [] }, awayCheck: null }, ...over });
 
 const section = (text: string, title: string): string => text.split(`## ${title}\n`)[1]?.split('\n## ')[0] ?? '';
 
@@ -68,7 +69,7 @@ test('the detail block is always there, and says what did not run and when the l
   for (const line of ['- Did not run: nothing', '- Schedule: nothing missed', '- Fallbacks: none', '- Cost: no model calls', '- Last good poll: never', '- Last poll: never']) assert.ok(empty.includes(line), line);
   const broken = desk({
     runs: [run('ok', 7), run('could_not_run', 8)],
-    poll: { firstRead: {}, away: {}, outages: { '*': { reason: 'signed_out', since: iso(6, 8) }, [REPO]: { reason: 'network', since: iso(6, 7) } } },
+    poll: { firstRead: {}, away: {}, agents: {}, outages: { '*': { reason: 'signed_out', since: iso(6, 8) }, [REPO]: { reason: 'network', since: iso(6, 7) } } },
     notify: { handled: [], mac: { failure: { message: 'osascript failed: denied', since: iso(6, 8) }, unsent: ['a', 'b'] }, chat: { failure: { message: 'chat: Slack answered 404', since: iso(6, 8) }, unsent: [] }, awayCheck: { message: 'ioreg gave no idle time', since: iso(6, 8) } },
   });
   assert.match(broken, /- Did not run:\n {2}- poll: signed_out, since .* \(\[log\]\(events\.jsonl\)\)\n {2}- example-org\/app: network, since .*\n {2}- Mac notification: osascript failed: denied, since .*; 2 not sent yet, tried again next run\n {2}- Chat: chat: Slack answered 404, since [^;\n]*\n {2}- Away check: ioreg gave no idle time, since .*; chat was sent anyway\n/);
@@ -85,4 +86,15 @@ test('a title or link full of Markdown, HTML or script renders as plain text', (
   for (const raw of [/(^|[^\\])<script/, /[^\\]\]\(javascript/, /[^\\]\*\*bold/, /(^|[^\\])&lt;/, /\u202e/]) assert.doesNotMatch(done, raw);
   assert.equal(done.split('\n').filter((l) => l.startsWith('- ')).length, 1);
   assert.equal(escapeMd('a_b*c[d]<e>'), 'a\\_b\\*c\\[d\\]\\<e\\>');
+});
+
+test("an agent's PR that asks for the owner's review is on the desk as a review request", () => {
+  const repo = `${ME.login}/app`;
+  const settings = parseSettings({ who: { ...ME, agents: [{ login: 'my-agents', repos: [repo] }] }, state: { dir: '/state' }, watch: { repos: [repo] } });
+  const agentPr = { repo, author: 'my-agents', authorBot: true };
+  const asked = snapshot({ ...agentPr, requests: [{ id: 'RR_2', reviewer: ME.login, kind: 'user' }] });
+  assert.match(section(desk({ settings, snapshots: [asked] }), 'To do'), /- Review requested: /);
+  assert.match(section(desk({ settings, snapshots: [snapshot({ ...agentPr })] }), 'To do'), /Nothing waiting/);
+  const removed = parseSettings({ who: ME, state: { dir: '/state' }, watch: { repos: [repo] } });
+  assert.match(section(desk({ settings: removed, snapshots: [asked] }), 'To do'), /- Review requested: /, 'agent removed from settings');
 });
