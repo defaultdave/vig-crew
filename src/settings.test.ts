@@ -70,6 +70,10 @@ test('agent.repos: the default repo comes first, repeats go, and each repo must 
   assert.deepEqual(parseSettings(bed()).agent?.repos, ['me/home', 'me/mine', 'ME/theirs']);
   assert.throws(() => parseSettings(bed({ agent: { appConfig: '/c', repo: 'me/home', repos: ['other/x'] } })), /agent.repos: other\/x is not owned by who.login/);
   assert.throws(() => parseSettings(bed({ agent: { appConfig: '/c', repo: 'me/home', repos: 'me/x' } })), /agent.repos: list/);
+  // One installation covers one account: with a list, agent.repo must share the owner of every entry.
+  assert.throws(() => parseSettings(bed({ agent: { appConfig: '/c', repo: 'your-org/app', repos: ['me/mine'] }, testbed: null })), /agent.repos: me\/mine is not owned by your-org, the owner of agent.repo/);
+  assert.deepEqual(parseSettings(bed({ agent: { appConfig: '/c', repo: 'ME/home', repos: ['me/mine'] }, testbed: null })).agent?.repos, ['ME/home', 'me/mine']);
+  assert.equal(parseSettings({ ...example, agent: { appConfig: '~/x', repo: 'your-org/your-app' } }).agent?.repos.length, 1, 'no list, no owner rule');
 });
 
 test('testbed: two repos, both allowed for the agent and watched, one the App counts as the owner\'s and one not', () => {
@@ -77,6 +81,10 @@ test('testbed: two repos, both allowed for the agent and watched, one the App co
   assert.equal(parseSettings(bed({}, { mine: 'me/mine', theirs: 'me/theirs', launcher: '~/x/agent-git' })).testbed?.launcher, join(homedir(), 'x/agent-git'));
   assert.equal(parseSettings(bed({}, null)).testbed, null);
   assert.equal(parseSettings(bed({}, { mine: 'me/mine', theirs: 'me/theirs', app: 'app/CREW-app' })).testbed?.app, 'app/CREW-app');
+  const two = { who: { login: 'me', agents: [{ login: 'crew-app', repos: ['me/mine'] }, { login: 'other-app', repos: ['me/theirs'] }] } };
+  assert.equal(parseSettings(bed(two, { mine: 'me/mine', theirs: 'me/theirs', app: 'crew-app' })).testbed?.theirs, 'me/theirs', 'another agent may list theirs when testbed.app names the App');
+  assert.throws(() => parseSettings(bed(two, { mine: 'me/mine', theirs: 'me/theirs' })), /testbed.theirs: must be a repo where who.agents does not list/, 'with no testbed.app, any entry counts');
+  assert.throws(() => parseSettings(bed({ who: { login: 'me', agents: [{ login: 'crew-app', repos: ['me/mine', 'me/theirs'] }] } }, { mine: 'me/mine', theirs: 'me/theirs', app: 'crew-app' })), /testbed.theirs/);
   const cases: [Record<string, unknown>, unknown, RegExp][] = [
     [{}, { mine: 'me/mine' }, /testbed: \{ "mine"/],
     [{}, { mine: 'me/mine', theirs: 'me/mine' }, /two different repos/],

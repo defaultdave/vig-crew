@@ -18,7 +18,7 @@
  *   no config, then pushed from there to one pinned URL. Only branches under a configured prefix, and never the default branch.
  * - Only repos in the settings allowlist (`agent.repos`) are acted on; any other is refused before a token is minted, and the
  *   token is scoped to that one repo. Pr-close closes only a PR this App opened, from a branch under the prefix. Branch-delete removes a branch under the prefix that is not the
- *   default branch and is not the head or base of an open PR the App did not open (and never in a fork). Review never approves.
+ *   default branch and is not the head or base of an open PR the App did not open (and never in a fork or a repo that has forks). Review never approves.
  * - The token is asked for with only the permissions the command needs. It is never in a file or in argv, is scrubbed from
  *   output, and is revoked afterwards, also when a signal ends the call.
  *
@@ -414,26 +414,31 @@ export async function prClose(number: string, deps: Deps): Promise<void> {
   });
 }
 
+/** More open PRs than this on one side of a branch, and the list is taken as cut short: the branch is not deleted. */
+const MAX_LISTED_PRS = 500;
+
 /**
  * Deletes a branch under the agent prefix. It removes any such branch that is not the default branch, whoever made it,
  * unless deleting it would close someone else's PR: it refuses while an open PR has the branch as its head or its base
- * and was not opened by this App (GitHub closes both kinds when the branch goes), and it refuses in a fork, where a PR in
- * the parent repo could have the branch as its head and this call cannot see it. PRs the App opened do not block it.
+ * and was not opened by this App (GitHub closes both kinds when the branch goes). Both lists are read in full, page by page,
+ * and a list longer than the cap is refused as cut short. It also refuses when the repo is a fork or has forks, because a
+ * PR in another repo can use the branch as its head and this call cannot see it. PRs the App opened do not block it.
  */
 export async function branchDelete(branch: string, deps: Deps): Promise<void> {
   assertBranch(branch);
   assertAgentBranch(branch, deps.branchPrefix);
   await withCredentials(deps, { contents: 'write', pull_requests: 'read' }, async (c) => {
     if (branch.toLowerCase() === (await deps.defaultBranch(deps.repo, c.token)).toLowerCase()) throw new Refused(`refused: ${branch} is the default branch of ${deps.repo}`);
-    const fork = (await exec(deps, c.token, deps.gh, ['api', `repos/${deps.repo}`, '--jq', '.fork'], ghEnv(deps, c), c.dir, 'gh api repo')).trim();
-    if (fork !== 'false') throw new Refused(`refused: ${deps.repo} is a fork, or GitHub did not say it is not; a PR in its parent repo could use ${branch}, so agents do not delete branches there`);
+    const about = JSON.parse(await exec(deps, c.token, deps.gh, ['api', `repos/${deps.repo}`, '--jq', '{fork: .fork, forks: .forks_count}'], ghEnv(deps, c), c.dir, 'gh api repo')) as { fork?: unknown; forks?: unknown };
+    if (about.fork !== false || about.forks !== 0) throw new Refused(`refused: ${deps.repo} is a fork, has forks, or GitHub did not say it has none; a PR in another repo could use ${branch}, so agents do not delete branches there`);
     const owner = deps.repo.split('/')[0] ?? '';
     const slug = await deps.appLogin();
     for (const [side, filter] of [['head', `${owner}:${branch}`], ['base', branch]] as const) {
-      const listed = await exec(deps, c.token, deps.gh, ['api', '--method', 'GET', `repos/${deps.repo}/pulls`, '-f', 'state=open', '-f', `${side}=${filter}`, '-f', 'per_page=100', '--jq', '[.[] | {author: .user.login, type: .user.type}]'], ghEnv(deps, c), c.dir, 'gh api pulls');
-      const open: unknown = JSON.parse(listed);
-      if (!Array.isArray(open)) throw new Error("GitHub's list of PRs was not a list");
-      if (open.some((p) => !openedByApp(p as { author: string; type: string }, slug))) throw new Refused(`refused: ${branch} is the ${side} of an open PR that this App did not open`);
+      // One JSON object per line, across every page.
+      const listed = await exec(deps, c.token, deps.gh, ['api', '--method', 'GET', '--paginate', `repos/${deps.repo}/pulls`, '-f', 'state=open', '-f', `${side}=${filter}`, '-f', 'per_page=100', '--jq', '.[] | {author: .user.login, type: .user.type}'], ghEnv(deps, c), c.dir, 'gh api pulls');
+      const open = listed.split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as { author: string; type: string });
+      if (open.length > MAX_LISTED_PRS) throw new Refused(`refused: more than ${MAX_LISTED_PRS} open PRs have ${branch} as their ${side}; the list looks cut short`);
+      if (open.some((p) => !openedByApp(p, slug))) throw new Refused(`refused: ${branch} is the ${side} of an open PR that this App did not open`);
     }
     deps.print(await exec(deps, c.token, deps.gh, ['api', '--method', 'DELETE', `repos/${deps.repo}/git/refs/heads/${branch}`], ghEnv(deps, c), c.dir, 'gh api delete branch'));
   });

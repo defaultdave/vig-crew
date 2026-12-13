@@ -365,10 +365,13 @@ test('stale per-call folders are swept at startup; recent ones are left', () => 
 const ghCalls = (calls: Call[]) => calls.filter((c) => c.file === '/bin/gh');
 const facts = (over: Partial<{ author: string; type: string; head: string; headRepo: string | null; state: string }> = {}) => JSON.stringify({ author: 'crew-app[bot]', type: 'Bot', head: 'agent/testbed-x-1', headRepo: 'me/app', state: 'open', ...over });
 /** A fake gh whose `api` reads answer with these bodies; everything else succeeds. */
-const answers = (pull: string, pulls: string | { head: string; base: string } = '[]', fork = 'false'): Override => (file, a) => {
+const answers = (pull: string, pulls: string | { head: string; base: string } = '[]', fork = '{"fork":false,"forks":0}'): Override => (file, a) => {
   if (file !== '/bin/gh' || a[0] !== 'api') return undefined;
   if (/^repos\/[^/]+\/[^/]+$/.test(a[1] ?? '')) return { stdout: `${fork}\n` };
-  if (a.includes('GET')) return { stdout: typeof pulls === 'string' ? pulls : a.some((x) => x.startsWith('head=')) ? pulls.head : pulls.base };
+  if (a.includes('GET')) {
+    const json = typeof pulls === 'string' ? pulls : a.some((x) => x.startsWith('head=')) ? pulls.head : pulls.base;
+    return { stdout: (JSON.parse(json) as unknown[]).map((p) => JSON.stringify(p)).join('\n') };
+  }
   if (a.includes('--jq')) return { stdout: pull };
   return undefined;
 };
@@ -535,11 +538,28 @@ test('branch-delete also looks at PRs that use the branch as their base: deletin
   assert.equal(await main(['branch-delete', 'agent/feature'], own.deps), 0, 'the App\'s own PR on top does not block it');
 });
 
-test('branch-delete refuses in a fork, or when GitHub does not say, because a PR in the parent repo could use the branch', async () => {
-  for (const fork of ['true', '', 'null']) {
-    const t = setup({ run: answers('', '[]', fork) });
-    assert.equal(await main(['branch-delete', 'agent/feature'], t.deps), 2, JSON.stringify(fork));
+test('branch-delete refuses in a fork, in a repo that has forks, or when GitHub does not say, because a PR in another repo could use the branch', async () => {
+  for (const about of ['{"fork":true,"forks":0}', '{"fork":false,"forks":2}', '{"fork":false}', '{"fork":null,"forks":0}', '{"forks":0}', '{"fork":false,"forks":"0"}']) {
+    const t = setup({ run: answers('', '[]', about) });
+    assert.equal(await main(['branch-delete', 'agent/feature'], t.deps), 2, about);
     assert.match(t.err.join(''), /fork/);
     assert.ok(!ghCalls(t.calls).some((c) => c.args.includes('DELETE')));
+  }
+});
+
+test('branch-delete reads every page of both lists: a foreign PR that comes only after 150 of the App\'s is still found, and a list longer than the cap is refused as cut short', async () => {
+  const app = { author: 'crew-app[bot]', type: 'Bot' };
+  const lots = (n: number, extra: unknown[] = []): string => JSON.stringify([...Array.from({ length: n }, () => app), ...extra]);
+  for (const side of ['head', 'base'] as const) {
+    const lists = (json: string) => (side === 'head' ? { head: json, base: '[]' } : { head: '[]', base: json });
+    const late = setup({ run: answers('', lists(lots(150, [{ author: 'owner', type: 'User' }]))) });
+    assert.equal(await main(['branch-delete', 'agent/feature'], late.deps), 2, side);
+    assert.match(late.err.join(''), new RegExp(`${side} of an open PR that this App did not open`));
+    const capped = setup({ run: answers('', lists(lots(501))) });
+    assert.equal(await main(['branch-delete', 'agent/feature'], capped.deps), 2, side);
+    assert.match(capped.err.join(''), /cut short/);
+    const fine = setup({ run: answers('', lists(lots(500))) });
+    assert.equal(await main(['branch-delete', 'agent/feature'], fine.deps), 0, fine.err.join(''));
+    assert.ok(ghCalls(fine.calls).filter((c) => c.args.includes('GET')).every((c) => c.args.includes('--paginate')), 'both lists are paginated');
   }
 });

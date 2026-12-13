@@ -93,8 +93,11 @@ function agentRepoList(agent: Partial<NonNullable<Settings['agent']>> | null, ow
     return [agent.repo];
   }
   const list = [agent.repo];
+  const installOwner = agent.repo.split('/')[0] ?? '';
   for (const r of extra as string[]) {
     if (owner && !sameName(r.split('/')[0] ?? '', owner)) errors.push(`agent.repos: ${r} is not owned by who.login`);
+    // One installation covers one account, and a token is asked for by repo name inside it: the whole list shares agent.repo's owner.
+    else if (!sameName(r.split('/')[0] ?? '', installOwner)) errors.push(`agent.repos: ${r} is not owned by ${installOwner}, the owner of agent.repo (one App installation covers one account)`);
     else if (!list.some((l) => sameName(l, r))) list.push(r);
   }
   return list;
@@ -114,14 +117,15 @@ function testbedOf(raw: Partial<NonNullable<Settings['testbed']>> | null, agentR
     errors.push('testbed.app: a login that who.agents lists');
     return null;
   }
-  const listing = (repo: string, only: boolean): boolean => agents.some((a) => (!only || app === null || (typeof a.login === 'string' && agentKey(a.login) === agentKey(app))) && Array.isArray(a.repos) && a.repos.some((r) => sameName(r, repo)));
+  /** Whether the entry for the App (the named one, else any entry) lists the repo. */
+  const listing = (repo: string): boolean => agents.some((a) => (app === null || (typeof a.login === 'string' && agentKey(a.login) === agentKey(app))) && Array.isArray(a.repos) && a.repos.some((r) => sameName(r, repo)));
   if (sameName(mine, theirs)) errors.push('testbed: mine and theirs must be two different repos');
   for (const [role, repo] of [['mine', mine], ['theirs', theirs]] as const) {
     if (!agentRepos.some((r) => sameName(r, repo))) errors.push(`testbed.${role}: ${repo} must be in agent.repos`);
     if (!watching.some((r) => sameName(r, repo))) errors.push(`testbed.${role}: ${repo} must be in watch.repos`);
   }
-  if (!listing(mine, true)) errors.push(`testbed.mine: must be a repo where who.agents lists the App${app === null ? '' : ` (${app})`}, so its PRs count as the owner's`);
-  if (listing(theirs, false)) errors.push('testbed.theirs: must be a repo where who.agents does not list the App, so its PRs stay someone else\'s');
+  if (!listing(mine)) errors.push(`testbed.mine: must be a repo where who.agents lists the App${app === null ? '' : ` (${app})`}, so its PRs count as the owner's`);
+  if (listing(theirs)) errors.push('testbed.theirs: must be a repo where who.agents does not list the App (the `testbed.app` entry, when one is named), so its PRs stay someone else\'s');
   const launcher = raw.launcher ?? null;
   if (launcher !== null && !(typeof launcher === 'string' && (isAbsolute(launcher) || launcher.startsWith('~/')))) errors.push('testbed.launcher: an absolute path, or "~/..."');
   return { mine, theirs, app, launcher: typeof launcher === 'string' ? expand(launcher) : null };
