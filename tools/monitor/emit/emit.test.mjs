@@ -186,3 +186,21 @@ test('a verdict-less .team-verdicts file makes no event, and a later rewrite wit
     s.done();
   }
 });
+
+test('a verdict path is absolute, normalised and under a .team-verdicts folder', async () => {
+  const { isVerdictPath } = await import('./lib.mjs');
+  const cases = [
+    ['/r/.team-verdicts/review-x.md', true],
+    ['/r/.team-verdicts/pr-1/review-x.md', true],
+    ['/r/.team-verdicts/../../etc/notes.md', false],
+    ['/r/.team-verdicts/../x/.team-verdicts/../../etc/a.md', false],
+    ['/r/.team-verdicts/./a.md', false],
+    ['.team-verdicts/a.md', false],
+    ['/r/not.team-verdicts/a.md', false],
+    ['/r/.team-verdicts/a.txt', false],
+    ['/r/.team-verdicts/.hidden.md', false],
+    ['/r/.team-verdicts/screenshots/a.md', false],
+    ['', false],
+  ];
+  for (const [p, want] of cases) assert.equal(isVerdictPath(p), want, p);
+});

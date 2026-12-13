@@ -14,7 +14,7 @@ npm run monitor    # then open http://127.0.0.1:4317
 
 It reads the newest runs already in the events folder (see below), follows new events as they are written, and hosts the verdict watcher, so there is nothing else to start. Stop it with Ctrl-C. `npm run monitor -- --no-watcher` skips the watcher. `VIG_CREW_MONITOR_PORT=4400` overrides the port, and `VIG_CREW_EVENTS` reads another events folder.
 
-**Events folder.** `VIG_CREW_EVENTS` if set, else `monitor-events/` inside the state folder, which is `VIG_CREW_STATE` if set, else `~/vig-crew-state` (the default of `state.dir` in `settings.example.json`). The monitor does not read the settings file: if your `state.dir` differs, set `VIG_CREW_STATE` (or `VIG_CREW_EVENTS`) the same way for the server and for the hook. The server, the emitter, the watcher and `testbed/watch.py` all use this rule.
+**Events folder.** `VIG_CREW_EVENTS` if set, else `monitor-events/` inside the state folder, which is `VIG_CREW_STATE` if set, else `~/vig-crew-state` (the default of `state.dir` in `settings.example.json`). Anything outside this repo that writes events (a producer such as a dispatcher) must be given the same folder, by setting `VIG_CREW_EVENTS` (or `VIG_CREW_STATE`) to the path the monitor reads; otherwise its events land elsewhere and never show. The monitor does not read the settings file: if your `state.dir` differs, set `VIG_CREW_STATE` (or `VIG_CREW_EVENTS`) the same way for the server and for the hook. The server, the emitter, the watcher and `testbed/watch.py` all use this rule.
 
 Requires Node 24 or later, which runs the TypeScript sources directly (no build step).
 

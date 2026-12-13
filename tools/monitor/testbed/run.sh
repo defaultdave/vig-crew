@@ -13,7 +13,7 @@
 # vig-crew-monitor emitter opens a run for it. A command in a start-session brief
 # does neither.
 #
-# Environment: VIG_CREW_TESTBED (scratch repo path), TESTBED_MODEL (default sonnet),
+# Environment: REVIEW_PR_URL (review-pr only, required), VIG_CREW_TESTBED (scratch repo path), TESTBED_MODEL (default sonnet),
 # TESTBED_MODE (permission mode, default auto).
 set -euo pipefail
 
@@ -23,8 +23,8 @@ MODEL=${TESTBED_MODEL:-sonnet}
 MODE=${TESTBED_MODE:-auto}
 DISPATCHER=$HOME/.claude/bin/dispatcher.sh
 DB=$HOME/.claude/office/office.db
-# The review-pr scenario reviews a local fixture branch of the testbed (no PR, no remote), built from ./fixture.
-FIXTURE_BRANCH=fixture/word-count
+# The review-pr scenario needs a real PR URL (REVIEW_PR_URL, no default) and runs in the directory you start
+# the script from, which must be a checkout of the repo that owns the PR.
 
 TICKET_A='slugify: add an exported slugify(text) to src/text.js that lowercases, replaces every run of characters other than a-z and 0-9 with one hyphen, and strips hyphens from both ends. Acceptance criteria: (1) slugify("  Hello, World!  ") returns "hello-world"; (2) slugify("a--b__c") returns "a-b-c"; (3) slugify("") returns ""; (4) one table-driven test in src/text.test.js covers all three; (5) npm test passes. in_scope_globs: src/text.js, src/text.test.js'
 TICKET_B='word count: add src/words.js exporting countWords(text), the number of whitespace-separated words, with 0 for an empty or all-whitespace string. Acceptance criteria: (1) countWords("one two  three") returns 3; (2) countWords("   ") returns 0; (3) one table-driven test in src/words.test.js covers both; (4) npm test passes. in_scope_globs: src/words.js, src/words.test.js'
@@ -36,7 +36,7 @@ Scenarios (each rebuilds the testbed first):
   loop-one    /senior --loop on ticket A: one unit, senior then review, Dispatcher unit_start/unit_end
   loop-two    loop-one, then you paste ticket B into the same session: two unit rows in one run
   cap         loop-two with the builder cap at 1: the second senior logs lease_refused (shadow, never blocks)
-  review-pr   /review-pr on a local fixture branch of the testbed: review, qa, specialists
+  review-pr   /review-pr $REVIEW_PR_URL (required; run from a checkout of that repo): review, qa, specialists
 Other:
   list | reset | caps-restore
 EOF
@@ -63,12 +63,6 @@ reset_testbed() {
   git -C "$TB" init -q -b main
   git -C "$TB" add -A
   git -C "$TB" commit -q -m "testbed: initial"
-  # The fixture branch: one small, reviewable change, then back to main.
-  git -C "$TB" switch -q -c "$FIXTURE_BRANCH"
-  cp "$HERE"/fixture/words.js "$HERE"/fixture/words.test.js "$TB/src/"
-  git -C "$TB" add -A
-  git -C "$TB" commit -q -m "fixture: add countWords"
-  git -C "$TB" switch -q main
   echo "testbed rebuilt at $TB ($(git -C "$TB" rev-parse --short HEAD))"
 }
 
@@ -105,7 +99,10 @@ case "${1:-list}" in
     banner_next
     launch "$TB" "testbed cap" "/senior --loop \"$TICKET_A\"" ;;
   review-pr)
-    reset_testbed
-    launch "$TB" "testbed review-pr" "/review-pr $FIXTURE_BRANCH" ;;
+    if [ -z "${REVIEW_PR_URL:-}" ]; then
+      echo "refusing: review-pr needs REVIEW_PR_URL (a PR URL you may review, e.g. https://github.com/<owner>/<repo>/pull/<n>); there is no default" >&2
+      exit 1
+    fi
+    launch "$PWD" "testbed review-pr" "/review-pr $REVIEW_PR_URL" ;;
   *) usage; exit 1 ;;
 esac

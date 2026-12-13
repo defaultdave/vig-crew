@@ -495,10 +495,14 @@ export function classify(value) {
   return 'unknown';
 }
 
+// A verdict file is an absolute, already-normalised path (so no `..` or `.` segments) whose
+// folder chain holds a real `.team-verdicts` segment, ending in a visible `.md` file.
 export function isVerdictPath(p) {
-  if (!p || !p.includes('/.team-verdicts/') || !p.endsWith('.md')) return false;
+  if (typeof p !== 'string' || !p.endsWith('.md') || !path.isAbsolute(p) || path.resolve(p) !== p) return false;
   const base = path.basename(p);
-  return !base.startsWith('.') && !p.includes('/.team-verdicts/screenshots/');
+  const dirs = path.dirname(p).split(path.sep);
+  const at = dirs.lastIndexOf('.team-verdicts');
+  return !base.startsWith('.') && at !== -1 && dirs[at + 1] !== 'screenshots';
 }
 
 // `<PREFIX>_VERDICT=<VALUE>` lines plus their `_BLOCKING_COUNT` and
