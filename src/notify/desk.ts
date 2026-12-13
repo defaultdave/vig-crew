@@ -114,9 +114,13 @@ function notRun(input: DeskInput): string[] {
   const lines = Object.entries(input.poll.outages)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([scope, o]) => `${scope === '*' ? 'poll' : escapeMd(scope)}: ${o.reason}, since ${local(o.since)} ([log](events.jsonl))`);
-  const f = input.notify.failure;
-  const unsent = input.notify.unsent.length;
-  if (f) lines.push(`Mac notification: ${escapeMd(f.message)}, since ${local(f.since)}${unsent > 0 ? `; ${unsent} not sent yet, tried again next run` : ''}`);
+  for (const [name, channel] of [['Mac notification', input.notify.mac], ['Chat', input.notify.chat]] as const) {
+    const f = channel.failure;
+    const unsent = channel.unsent.length;
+    if (f) lines.push(`${name}: ${escapeMd(f.message)}, since ${local(f.since)}${unsent > 0 ? `; ${unsent} not sent yet, tried again next run` : ''}`);
+  }
+  const check = input.notify.awayCheck;
+  if (check) lines.push(`Away check: ${escapeMd(check.message)}, since ${local(check.since)}; chat was sent anyway`);
   return lines;
 }
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EVENT_TYPES } from '../poll/types.ts';
-import { channelOf, notification, planAlerts } from './alerts.ts';
+import { channelOf, notification, owed, planAlerts } from './alerts.ts';
 import { event } from './fixtures.ts';
 
 test('each kind alerts as RFC 5.4 says, and comments only by bots stay on the desk', () => {
@@ -13,16 +13,22 @@ test('each kind alerts as RFC 5.4 says, and comments only by bots stay on the de
   );
 });
 
+const quiet = { failure: null, unsent: [] };
+
 test('a first run handles everything and alerts nothing; later runs alert each new event once', () => {
   const old = event('ci_failed', { id: 'a' });
   const first = planAlerts([old], null);
-  assert.deepEqual([first.handled, first.alert], [['a'], []]);
+  assert.deepEqual([first.handled, first.fresh], [['a'], []]);
   const fresh = [event('approved', { id: 'b' }), event('merged', { id: 'c' })];
-  const second = planAlerts([old, ...fresh], { handled: first.handled, failure: null, unsent: [] });
-  assert.deepEqual([second.handled, second.alert.map((e) => e.id)], [['a', 'b', 'c'], ['b']]);
-  assert.deepEqual(planAlerts([old, ...fresh], { handled: second.handled, failure: null, unsent: [] }).alert, []);
-  const retried = planAlerts([old, ...fresh, event('conflict', { id: 'd' })], { handled: second.handled, failure: { message: 'x', since: 'y' }, unsent: ['b'] });
-  assert.deepEqual(retried.alert.map((e) => e.id), ['b', 'd'], 'a failed notification goes again, first');
+  const second = planAlerts([old, ...fresh], { handled: first.handled, mac: quiet, chat: quiet, awayCheck: null });
+  assert.deepEqual([second.handled, second.fresh.map((e) => e.id)], [['a', 'b', 'c'], ['b']]);
+  assert.deepEqual(planAlerts([old, ...fresh], { handled: second.handled, mac: quiet, chat: quiet, awayCheck: null }).fresh, []);
+});
+
+test('a channel whose last send failed sends those events again, first and once', () => {
+  const [a, b, c] = [event('ci_failed', { id: 'a' }), event('approved', { id: 'b' }), event('conflict', { id: 'c' })];
+  assert.deepEqual(owed([a, b, c], ['b', 'gone'], [c, b]).map((e) => e.id), ['c', 'b']);
+  assert.deepEqual(owed([a, b, c], ['a'], [c]).map((e) => e.id), ['a', 'c']);
 });
 
 test('one notification per run: counted, the first few named, and text from GitHub kept to one plain line', () => {

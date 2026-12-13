@@ -1,15 +1,32 @@
 {
   "who": {
     "login": "your-github-login",
-    "teams": ["your-org/your-team"]
+    "teams": [
+      "your-org/your-team"
+    ]
   },
   "state": {
     "dir": "~/vig-crew-state"
   },
   "watch": {
-    "repos": ["your-org/your-app"],
-    "pollMinutes": { "day": 5, "night": 30 },
-    "dayHours": { "start": 8, "end": 19 },
+    "repos": [
+      "your-org/your-app"
+    ],
+    "pollMinutes": {
+      "day": 5,
+      "night": 30
+    },
+    "dayHours": {
+      "start": 8,
+      "end": 19
+    },
     "stalledHours": 24
+  },
+  "alerts": {
+    "idleMinutes": 15,
+    "chat": {
+      "adapter": "slack-webhook",
+      "keychainItem": "vig-crew-chat"
+    }
   }
 }

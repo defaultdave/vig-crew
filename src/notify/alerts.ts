@@ -63,17 +63,21 @@ export function subject(event: PollEvent): string {
 }
 
 /**
- * The ids to remember and the events to alert, given the log and what notify remembers.
+ * The ids to remember and the new events to alert, given the log and what notify remembers.
  * A first run, or one whose memory was lost, is a baseline: every event so far is handled and none alerts.
- * Events whose notification failed last time are alerted again, before the new ones.
  */
-export function planAlerts(events: PollEvent[], state: NotifyState | null): { handled: string[]; alert: PollEvent[] } {
-  if (state === null) return { handled: events.map((e) => e.id), alert: [] };
+export function planAlerts(events: PollEvent[], state: NotifyState | null): { handled: string[]; fresh: PollEvent[] } {
+  if (state === null) return { handled: events.map((e) => e.id), fresh: [] };
   const seen = new Set(state.handled);
-  const retry = new Set(state.unsent);
   const fresh = events.filter((e) => !seen.has(e.id));
-  const again = events.filter((e) => retry.has(e.id));
-  return { handled: [...state.handled, ...fresh.map((e) => e.id)], alert: [...again, ...fresh.filter((e) => channelOf(e) === 'notify')] };
+  return { handled: [...state.handled, ...fresh.map((e) => e.id)], fresh: fresh.filter((e) => channelOf(e) === 'notify') };
+}
+
+/** What one channel sends this run: the events its last send failed on, then the new ones. */
+export function owed(events: PollEvent[], unsent: string[], fresh: PollEvent[]): PollEvent[] {
+  const retry = new Set(unsent);
+  const freshIds = new Set(fresh.map((e) => e.id));
+  return [...events.filter((e) => retry.has(e.id) && !freshIds.has(e.id)), ...fresh];
 }
 
 /** Lines named in the body before the rest are counted. */
