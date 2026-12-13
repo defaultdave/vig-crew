@@ -11,7 +11,7 @@ const at = (day: number, hour: number, minute = 0): Date => new Date(2026, 0, da
 const iso = (day: number, hour: number): string => at(day, hour).toISOString();
 
 const desk = (over: Partial<DeskInput> = {}): string =>
-  renderDesk({ now: at(6, 9), settings: settingsFor('/state'), snapshots: [], events: [], runs: [], poll: { firstRead: {}, away: {}, outages: {} }, notify: { handled: [], failure: null, unsent: [] }, ...over });
+  renderDesk({ now: at(6, 9), settings: settingsFor('/state'), snapshots: [], events: [], runs: [], poll: { firstRead: {}, away: {}, outages: {} }, notify: { handled: [], mac: { failure: null, unsent: [] }, chat: { failure: null, unsent: [] }, awayCheck: null }, ...over });
 
 const section = (text: string, title: string): string => text.split(`## ${title}\n`)[1]?.split('\n## ')[0] ?? '';
 
@@ -69,9 +69,9 @@ test('the detail block is always there, and says what did not run and when the l
   const broken = desk({
     runs: [run('ok', 7), run('could_not_run', 8)],
     poll: { firstRead: {}, away: {}, outages: { '*': { reason: 'signed_out', since: iso(6, 8) }, [REPO]: { reason: 'network', since: iso(6, 7) } } },
-    notify: { handled: [], failure: { message: 'osascript failed: denied', since: iso(6, 8) }, unsent: ['a', 'b'] },
+    notify: { handled: [], mac: { failure: { message: 'osascript failed: denied', since: iso(6, 8) }, unsent: ['a', 'b'] }, chat: { failure: { message: 'chat: Slack answered 404', since: iso(6, 8) }, unsent: [] }, awayCheck: { message: 'ioreg gave no idle time', since: iso(6, 8) } },
   });
-  assert.match(broken, /- Did not run:\n {2}- poll: signed_out, since .* \(\[log\]\(events\.jsonl\)\)\n {2}- example-org\/app: network, since .*\n {2}- Mac notification: osascript failed: denied, since .*; 2 not sent yet, tried again next run\n/);
+  assert.match(broken, /- Did not run:\n {2}- poll: signed_out, since .* \(\[log\]\(events\.jsonl\)\)\n {2}- example-org\/app: network, since .*\n {2}- Mac notification: osascript failed: denied, since .*; 2 not sent yet, tried again next run\n {2}- Chat: chat: Slack answered 404, since [^;\n]*\n {2}- Away check: ioreg gave no idle time, since .*; chat was sent anyway\n/);
   assert.match(broken, new RegExp(`- Last good poll: ${local(at(6, 7))}\n- Last poll: ${local(at(6, 8))}, could not run \\(network\\) \\(\\[log\\]\\(runs\\.jsonl\\)\\)`));
 });
 

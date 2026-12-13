@@ -14,7 +14,7 @@ test('the checked-in example parses', () => {
 test('defaults fill poll and day hours', () => {
   const s = parseSettings({ who: { login: 'me' }, state: { dir: '~/somewhere' }, watch: { repos: ['a/b'] } });
   assert.equal(s.state.dir, join(homedir(), 'somewhere'));
-  assert.deepEqual([s.who.teams, s.watch.pollMinutes, s.watch.dayHours, s.watch.stalledHours], [[], { day: 5, night: 30 }, { start: 8, end: 19 }, 24]);
+  assert.deepEqual([s.who.teams, s.watch.pollMinutes, s.watch.dayHours, s.watch.stalledHours, s.alerts], [[], { day: 5, night: 30 }, { start: 8, end: 19 }, 24, { idleMinutes: 15, chat: null }]);
 });
 
 test('every problem is reported at once', () => {
@@ -23,6 +23,9 @@ test('every problem is reported at once', () => {
     [{ who: { login: 'me', teams: ['nope'] }, watch: { repos: ['bad repo'] } }, [/who.teams/, /"bad repo"/]],
     [{ who: { login: 'me' }, watch: { repos: ['a/b'], pollMinutes: { day: 0, night: 5 }, dayHours: { start: 20, end: 8 }, stalledHours: 0 } }, [/pollMinutes/, /dayHours/, /stalledHours/]],
     // Wrong types that JavaScript would coerce into passing: a boolean, a numeric string, a one-item array, a nested list.
+    // A chat route must name the one adapter there is and a plain keychain item name: it reaches a command line.
+    [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, alerts: { idleMinutes: 0, chat: { adapter: 'slack-webhook', keychainItem: '-w; id' } } }, [/alerts.idleMinutes/, /alerts.chat/]],
+    [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, alerts: { chat: { adapter: 'email', keychainItem: 'x' } } }, [/alerts.chat/]],
     [{ who: { login: 'me', teams: [['o/t']] }, watch: { repos: [['a/b']], pollMinutes: { day: '5', night: 5 }, dayHours: { start: [8], end: 19 }, stalledHours: true } }, [/who.teams/, /watch.repos/, /pollMinutes/, /dayHours/, /stalledHours/]],
   ];
   for (const [input, patterns] of cases) {

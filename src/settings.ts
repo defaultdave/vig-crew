@@ -13,6 +13,13 @@ export type Settings = {
     /** Quiet hours after which the owner's PR, waiting on review, counts as stalled. A starting guess. */
     stalledHours: number;
   };
+  /** How alerts reach the owner beyond the desk and the Mac notification (RFC 5.5, 5.7). */
+  alerts: {
+    /** Minutes without keyboard or mouse after which the owner counts as away. */
+    idleMinutes: number;
+    /** Where alerts go while the owner is away, or `null` for nowhere. The address lives in the keychain item named here. */
+    chat: { adapter: 'slack-webhook'; keychainItem: string } | null;
+  };
 };
 
 export const defaultPath = (): string =>
@@ -28,7 +35,7 @@ const expand = (path: string): string => resolve(path === '~' || path.startsWith
 
 export function parseSettings(raw: unknown): Settings {
   const errors: string[] = [];
-  const s = raw as Partial<Settings> | null;
+  const s = raw as (Omit<Partial<Settings>, 'alerts'> & { alerts?: Partial<Settings['alerts']> }) | null;
   if (!s || typeof s !== 'object') throw new Error('settings: not an object');
 
   if (typeof s.who?.login !== 'string' || !s.who.login) errors.push('who.login: required');
@@ -51,8 +58,17 @@ export function parseSettings(raw: unknown): Settings {
   const stalledHours = s.watch?.stalledHours ?? 24;
   if (!(isNum(stalledHours) && stalledHours >= 1)) errors.push('watch.stalledHours: at least 1');
 
+  const alerts = s.alerts ?? {};
+  const idleMinutes = alerts.idleMinutes ?? 15;
+  if (!(isNum(idleMinutes) && idleMinutes >= 1)) errors.push('alerts.idleMinutes: at least 1');
+  const chat = alerts.chat ?? null;
+  // Only one adapter so far; the keychain item name is passed to `security` as an argument, so it is kept to a plain name.
+  if (chat !== null && !(chat.adapter === 'slack-webhook' && typeof chat.keychainItem === 'string' && /^[\w.-]+$/.test(chat.keychainItem))) {
+    errors.push('alerts.chat: { "adapter": "slack-webhook", "keychainItem": "<keychain item name>" } or null');
+  }
+
   if (errors.length) throw new Error(`settings:\n  ${errors.join('\n  ')}`);
-  return { who: { login: s.who!.login, teams }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours } };
+  return { who: { login: s.who!.login, teams }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat } };
 }
 
 export function loadSettings(path = defaultPath()): Settings {

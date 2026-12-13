@@ -2,7 +2,7 @@
 
 The RFC (`docs/rfc.md`) owns what and why. This owns how and when. Each step has a gate; no step starts past an open gate. A step that calls a model, runs unattended or moves private material into this repo also has a stop rule: a bar that, when hit, stops the work until the cause is fixed. Numbers marked (start) are guesses to calibrate.
 
-**Now:** steps 0 and 1 are done. The step 1 live run (2026-12-13) read 7 of the owner's repos, kept 5 PRs that match the GitHub pages field by field, and a second run fired nothing new. Step 2 has started: its first piece, the desk and Mac notifications, is built.
+**Now:** steps 0 and 1 are done. The step 1 live run (2026-12-13) read 7 of the owner's repos, kept 5 PRs that match the GitHub pages field by field, and a second run fired nothing new. Step 2 has started: the desk and Mac notifications are merged, and chat when away is built.
 
 Pick up here:
 
@@ -123,6 +123,8 @@ When the answer to a decision is a name that is not already public (a workspace,
 | 2026-12-13 | Step 2 started, in four PRs: desk and Mac notification, chat when away, the schedule with its lock, the baseline. Claude merges each once review and CI pass | owner |
 | 2026-12-13 | Comments made only by bots go to the desk, not a notification. Chat is a Slack incoming webhook in a keychain item named in settings, which the owner adds later | owner |
 | 2026-12-13 | Notify saves the ids it handled before sending, so a kill costs one notification, never a repeat; its first run alerts nothing; done on the desk counts from the evening before the current day (RFC 5.5) | Claude |
+| 2026-12-13 | Chat when away (step 2, piece 2): Slack incoming webhook from the keychain, sent while idle past `alerts.idleMinutes` (default 15) or the screen is locked; when away cannot be told, it sends. Notify state is kept per channel (RFC 5.5) | Claude |
+| 2026-12-13 | A review of chat when away confirmed 5 of 8 findings, all fixed: each send is saved as soon as it is done; a failed away check is on the desk; chat owes nothing and shows no old failure once the owner is back or chat is removed; Slack gets plain text (markup and link previews off); the lock is read in `ioreg` text mode | Claude, from the review |
 | 2026-12-13 | A review of the desk and notify confirmed 8 of 10 findings, all fixed: comments on to do now stand until answered instead of leaving with the done window; a failed notification is sent again; format characters and `&` from GitHub are neutralised; the detail block links to the logs; tests now pin save-before-send and approvals on the desk | Claude, from the review |
 | 2026-12-13 | Step 1 closed: run at the owner's request with their settings, 7 repos read, 5 PRs kept and checked against GitHub (state, draft, author, CI, decision, mergeable, requests, reviews, comments, head); a second run fired nothing | owner |
 | 2026-12-13 | A repo watched again after a gap is quiet: a poll that finds a read repo no longer watched marks it away, and its next full read is a silent baseline (RFC 5.4). Overturns the row above | owner |

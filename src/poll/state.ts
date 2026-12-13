@@ -215,15 +215,35 @@ export function readRuns(stateDir: string): RunRecord[] {
   return readLog(join(stateDir, 'runs.jsonl')).lines.filter(isRun) as RunRecord[]; // shape checked by isRun
 }
 
+/** How one alert channel stands: its last failure, and the events it still owes. */
+export type ChannelState = {
+  /** The send that last failed and since when, or `null` once one gets through. */
+  failure: { message: string; since: string } | null;
+  /** Ids of events whose send failed: sent again with the next run's. */
+  unsent: string[];
+};
+
 /** What notify remembers between runs. */
 export type NotifyState = {
   /** Ids of events notify has dealt with: alerted, or held for the desk only. */
   handled: string[];
-  /** The Mac notification that last failed and since when, or `null` once one gets through. */
-  failure: { message: string; since: string } | null;
-  /** Ids of events whose notification failed: sent again with the next run's. */
-  unsent: string[];
+  mac: ChannelState;
+  chat: ChannelState;
+  /** Why the last check of whether the owner is away failed, and since when; chat was sent anyway. `null` once it reads. */
+  awayCheck: { message: string; since: string } | null;
 };
+
+const QUIET: ChannelState = { failure: null, unsent: [] };
+
+const readFailure = (f: unknown): { message: string; since: string } | null =>
+  isRecord(f) && typeof f.message === 'string' && typeof f.since === 'string' ? { message: f.message, since: f.since } : null;
+
+function readChannel(raw: unknown): ChannelState {
+  if (!isRecord(raw)) return QUIET;
+  const failure = readFailure(raw.failure);
+  const unsent = Array.isArray(raw.unsent) ? raw.unsent.filter((u): u is string => typeof u === 'string') : [];
+  return { failure, unsent };
+}
 
 const NOTIFY = 'notify.json';
 
@@ -231,11 +251,8 @@ const NOTIFY = 'notify.json';
 export function readNotifyState(stateDir: string): NotifyState | null {
   const raw = readJson(join(stateDir, NOTIFY));
   if (!isRecord(raw) || !Array.isArray(raw.handled) || !raw.handled.every((h) => typeof h === 'string')) return null;
-  const f = raw.failure;
-  const failure = isRecord(f) && typeof f.message === 'string' && typeof f.since === 'string' ? { message: f.message, since: f.since } : null;
-  // `unsent` came after the first notify.json files: one written before it has nothing waiting.
-  const unsent = Array.isArray(raw.unsent) ? raw.unsent.filter((u): u is string => typeof u === 'string') : [];
-  return { handled: raw.handled, failure, unsent };
+  // The first notify.json files kept the Mac channel's fields at the top, and had no chat.
+  return { handled: raw.handled, mac: readChannel(isRecord(raw.mac) ? raw.mac : raw), chat: readChannel(raw.chat), awayCheck: readFailure(raw.awayCheck) };
 }
 
 /** Replaces `notify.json` whole. */
