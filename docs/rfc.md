@@ -218,7 +218,7 @@ A ruleset on `main` requires a PR and a passing `check`. GitHub settings are the
 ## 6. Stack
 
 - TypeScript on Node 24 or later (CI runs 25), run directly with type stripping, no build step. `node --test` for tests. `tsc --noEmit` for types.
-- `gh` for GitHub. No token handling in our code, with one exception: `agent-git` (section 7) mints a one-repo App token per call so agents act as the App, not as you.
+- `gh` for GitHub. No token handling in our code, with one exception: `agent-git` (section 7) mints a one-repo App token per call so agents act as the App, not as you. It acts only on the repos in the settings allowlist (`agent.repos`), each owned by you, and its verbs include closing the App's own PRs, deleting its own branches and reviewing with a comment or a request for changes, never an approval (README, "Agents as an App").
 - Playwright for the proof lane.
 - `launchd` for scheduling, `osascript` for notifications. The job is optional: `npm run setup` asks for every setting, writes the settings file, and offers to install it, with no as the default.
 - `claude -p` for every model call, through one wrapper: one item and one short foreground call per step, state in files, no step waiting on a background agent.

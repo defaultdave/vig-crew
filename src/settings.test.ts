@@ -47,11 +47,44 @@ test('every problem is reported at once', () => {
 
 test('the agent section: the example parses with ~ expanded, and it can be left out', () => {
   const s = parseSettings(example);
-  assert.deepEqual(s.agent, { appConfig: join(homedir(), '.config/example-agents/app.conf'), repo: 'your-org/your-app', branchPrefix: 'agent/' });
+  assert.deepEqual(s.agent, { appConfig: join(homedir(), '.config/example-agents/app.conf'), repo: 'your-org/your-app', repos: ['your-org/your-app'], branchPrefix: 'agent/' });
+  assert.equal(s.testbed, null);
   assert.equal(parseSettings({ ...example, agent: null }).agent, null);
 });
 
 test('agent entries keep their spelling and repos, whatever the case of the owner', () => {
   const agents = [{ login: 'app/helper', repos: ['Me/a'] }, { login: 'other[bot]', repos: ['me/a', 'me/b'] }];
   assert.deepEqual(parseSettings({ who: { login: 'me', agents }, state: { dir: '/s' }, watch: { repos: ['a/b'] } }).who.agents, agents);
+});
+
+const bed = (over: Record<string, unknown> = {}, testbed: unknown = { mine: 'me/mine', theirs: 'me/theirs' }) => ({
+  who: { login: 'Me', agents: [{ login: 'crew-app', repos: ['me/mine'] }] },
+  state: { dir: '/s' },
+  watch: { repos: ['me/mine', 'me/theirs'] },
+  agent: { appConfig: '/c/app.conf', repo: 'me/home', repos: ['me/mine', 'ME/theirs', 'me/home'] },
+  testbed,
+  ...over,
+});
+
+test('agent.repos: the default repo comes first, repeats go, and each repo must be the owner\'s', () => {
+  assert.deepEqual(parseSettings(bed()).agent?.repos, ['me/home', 'me/mine', 'ME/theirs']);
+  assert.throws(() => parseSettings(bed({ agent: { appConfig: '/c', repo: 'me/home', repos: ['other/x'] } })), /agent.repos: other\/x is not owned by who.login/);
+  assert.throws(() => parseSettings(bed({ agent: { appConfig: '/c', repo: 'me/home', repos: 'me/x' } })), /agent.repos: list/);
+});
+
+test('testbed: two repos, both allowed for the agent and watched, one the App counts as the owner\'s and one not', () => {
+  assert.deepEqual(parseSettings(bed()).testbed, { mine: 'me/mine', theirs: 'me/theirs', launcher: null });
+  assert.equal(parseSettings(bed({}, { mine: 'me/mine', theirs: 'me/theirs', launcher: '~/x/agent-git' })).testbed?.launcher, join(homedir(), 'x/agent-git'));
+  assert.equal(parseSettings(bed({}, null)).testbed, null);
+  const cases: [Record<string, unknown>, unknown, RegExp][] = [
+    [{}, { mine: 'me/mine' }, /testbed: \{ "mine"/],
+    [{}, { mine: 'me/mine', theirs: 'me/mine' }, /two different repos/],
+    [{ agent: { appConfig: '/c', repo: 'me/home', repos: ['me/mine'] } }, { mine: 'me/mine', theirs: 'me/theirs' }, /testbed.theirs: me\/theirs must be in agent.repos/],
+    [{ watch: { repos: ['me/mine'] } }, { mine: 'me/mine', theirs: 'me/theirs' }, /testbed.theirs: me\/theirs must be in watch.repos/],
+    [{}, { mine: 'me/theirs', theirs: 'me/mine' }, /testbed.mine: must be a repo where who.agents lists[\s\S]*testbed.theirs: must be a repo where who.agents does not/],
+    [{ who: { login: 'me' } }, { mine: 'me/mine', theirs: 'me/theirs' }, /testbed.mine: must be a repo where who.agents lists/],
+    [{}, { mine: 'me/mine', theirs: 'me/theirs', launcher: 'bin/agent-git' }, /testbed.launcher/],
+    [{ agent: null }, { mine: 'me/mine', theirs: 'me/theirs' }, /testbed: needs the "agent" section/],
+  ];
+  for (const [over, testbed, re] of cases) assert.throws(() => parseSettings(bed(over, testbed)), re, JSON.stringify(testbed));
 });

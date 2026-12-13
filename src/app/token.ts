@@ -98,6 +98,23 @@ export async function defaultBranchOf(repo: string, token: string, doFetch: type
 }
 
 /**
+ * The App's slug, asked of GitHub with a short-lived JWT signed by the App's own key. No installation token is involved.
+ * The App's PRs and comments are authored by `<slug>[bot]`.
+ * @throws when the config or key cannot be read, or GitHub refuses or answers without a slug
+ */
+export async function appSlugOf(options: { confPath: string; fetch?: typeof fetch; readFile?: (path: string) => string; now?: () => number }): Promise<string> {
+  const read = options.readFile ?? ((p: string) => readFileSync(p, 'utf8'));
+  const doFetch = options.fetch ?? fetch;
+  const conf = parseConf(read(options.confPath), dirname(resolve(options.confPath)));
+  const jwt = signAppJwt(conf, read(conf.keyPath), options.now?.() ?? Math.floor(Date.now() / 1000));
+  const res = await doFetch(`${API}/app`, { headers: { Authorization: `Bearer ${jwt}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } });
+  if (!res.ok) throw new Error(`GitHub would not say which App this is: HTTP ${res.status}`);
+  const body: unknown = await res.json();
+  if (!isRecord(body) || typeof body.slug !== 'string' || !/^[\w.-]+$/.test(body.slug)) throw new Error("GitHub's reply had no App slug");
+  return body.slug;
+}
+
+/**
  * Mints the token.
  * @returns the token, valid for one hour, for `repo` only, with at most `permissions`
  * @throws when the config or key cannot be read, GitHub refuses, or the grant is wider than asked (the token is revoked first)

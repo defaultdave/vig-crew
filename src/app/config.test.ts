@@ -17,7 +17,7 @@ test('settings come from the fixed path: VIG_CREW_SETTINGS and HOME cannot repoi
     const asked: string[] = [];
     const cfg = loadAgentConfig((p) => (asked.push(p), settings('me/app')), '/install');
     assert.deepEqual(asked, [fixedPath()]);
-    assert.deepEqual(cfg, { repo: 'me/app', appConfig: '/c/app.conf', outbox: '/s/agent-outbox', runRoot: '/install/run', branchPrefix: 'agent/' });
+    assert.deepEqual(cfg, { repo: 'me/app', repos: ['me/app'], appConfig: '/c/app.conf', outbox: '/s/agent-outbox', runRoot: '/install/run', branchPrefix: 'agent/' });
   } finally {
     for (const [k, v] of [['VIG_CREW_SETTINGS', saved.s], ['HOME', saved.h]] as const) {
       if (v === undefined) delete process.env[k];
@@ -35,4 +35,9 @@ test('a relative state folder or App config is refused: it would mean the caller
     assert.throws(() => loadAgentConfig(() => settings('me/app', dir, conf)), /absolute or start with/, `${dir} ${conf}`);
   }
   assert.equal(loadAgentConfig(() => settings('me/app', '~/s', '~/c/app.conf')).repo, 'me/app');
+});
+
+test('the allowlist reaches agent-git from settings: the default repo first, then agent.repos', () => {
+  const raw = JSON.stringify({ who: { login: 'me' }, state: { dir: '/s' }, watch: { repos: ['a/b'] }, agent: { appConfig: '/c/app.conf', repo: 'me/app', repos: ['me/bed', 'ME/app', 'me/other'] } });
+  assert.deepEqual(loadAgentConfig(() => raw).repos, ['me/app', 'me/bed', 'me/other']);
 });
