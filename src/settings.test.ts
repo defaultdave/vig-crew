@@ -73,9 +73,10 @@ test('agent.repos: the default repo comes first, repeats go, and each repo must 
 });
 
 test('testbed: two repos, both allowed for the agent and watched, one the App counts as the owner\'s and one not', () => {
-  assert.deepEqual(parseSettings(bed()).testbed, { mine: 'me/mine', theirs: 'me/theirs', launcher: null });
+  assert.deepEqual(parseSettings(bed()).testbed, { mine: 'me/mine', theirs: 'me/theirs', app: null, launcher: null });
   assert.equal(parseSettings(bed({}, { mine: 'me/mine', theirs: 'me/theirs', launcher: '~/x/agent-git' })).testbed?.launcher, join(homedir(), 'x/agent-git'));
   assert.equal(parseSettings(bed({}, null)).testbed, null);
+  assert.equal(parseSettings(bed({}, { mine: 'me/mine', theirs: 'me/theirs', app: 'app/CREW-app' })).testbed?.app, 'app/CREW-app');
   const cases: [Record<string, unknown>, unknown, RegExp][] = [
     [{}, { mine: 'me/mine' }, /testbed: \{ "mine"/],
     [{}, { mine: 'me/mine', theirs: 'me/mine' }, /two different repos/],
@@ -84,6 +85,8 @@ test('testbed: two repos, both allowed for the agent and watched, one the App co
     [{}, { mine: 'me/theirs', theirs: 'me/mine' }, /testbed.mine: must be a repo where who.agents lists[\s\S]*testbed.theirs: must be a repo where who.agents does not/],
     [{ who: { login: 'me' } }, { mine: 'me/mine', theirs: 'me/theirs' }, /testbed.mine: must be a repo where who.agents lists/],
     [{}, { mine: 'me/mine', theirs: 'me/theirs', launcher: 'bin/agent-git' }, /testbed.launcher/],
+    [{ who: { login: 'me', agents: [{ login: 'crew-app', repos: ['me/theirs'] }, { login: 'other-app', repos: ['me/mine'] }] } }, { mine: 'me/mine', theirs: 'me/home', app: 'crew-app' }, /testbed.mine: must be a repo where who.agents lists the App \(crew-app\)/],
+    [{}, { mine: 'me/mine', theirs: 'me/theirs', app: 'nobody' }, /testbed.app: a login that who.agents lists/],
     [{ agent: null }, { mine: 'me/mine', theirs: 'me/theirs' }, /testbed: needs the "agent" section/],
   ];
   for (const [over, testbed, re] of cases) assert.throws(() => parseSettings(bed(over, testbed)), re, JSON.stringify(testbed));

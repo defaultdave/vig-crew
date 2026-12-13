@@ -365,10 +365,11 @@ test('stale per-call folders are swept at startup; recent ones are left', () => 
 const ghCalls = (calls: Call[]) => calls.filter((c) => c.file === '/bin/gh');
 const facts = (over: Partial<{ author: string; type: string; head: string; headRepo: string | null; state: string }> = {}) => JSON.stringify({ author: 'crew-app[bot]', type: 'Bot', head: 'agent/testbed-x-1', headRepo: 'me/app', state: 'open', ...over });
 /** A fake gh whose `api` reads answer with these bodies; everything else succeeds. */
-const answers = (pull: string, pulls = '[]'): Override => (file, a) => {
+const answers = (pull: string, pulls: string | { head: string; base: string } = '[]', fork = 'false'): Override => (file, a) => {
   if (file !== '/bin/gh' || a[0] !== 'api') return undefined;
-  if (a.includes('GET')) return { stdout: pulls };
-  if (a.at(-1) === '--jq' || a.includes('--jq')) return { stdout: pull };
+  if (/^repos\/[^/]+\/[^/]+$/.test(a[1] ?? '')) return { stdout: `${fork}\n` };
+  if (a.includes('GET')) return { stdout: typeof pulls === 'string' ? pulls : a.some((x) => x.startsWith('head=')) ? pulls.head : pulls.base };
+  if (a.includes('--jq')) return { stdout: pull };
   return undefined;
 };
 
@@ -453,8 +454,10 @@ test('branch-delete: only under the prefix, never the default branch, and not wh
   const mine = JSON.stringify([{ author: 'crew-app[bot]', type: 'Bot' }]);
   const ok = setup({ run: answers('', mine) });
   assert.equal(await main(['branch-delete', 'agent/testbed-x-1', '--repo', 'me/bed'], ok.deps), 0, ok.err.join(''));
-  const [list, del] = ghCalls(ok.calls) as [Call, Call];
-  assert.ok(list.args.includes('head=me:agent/testbed-x-1') && list.args.includes('state=open'));
+  const [forkRead, head, base, del] = ghCalls(ok.calls) as [Call, Call, Call, Call];
+  assert.deepEqual(forkRead.args.slice(0, 2), ['api', 'repos/me/bed']);
+  assert.ok(head.args.includes('head=me:agent/testbed-x-1') && head.args.includes('state=open'));
+  assert.ok(base.args.includes('base=agent/testbed-x-1') && base.args.includes('state=open'));
   assert.deepEqual(del.args, ['api', '--method', 'DELETE', 'repos/me/bed/git/refs/heads/agent/testbed-x-1']);
   assert.deepEqual(ok.asked, [{ contents: 'write', pull_requests: 'read' }]);
   const none = setup({ run: answers('', '[]') });
@@ -462,8 +465,8 @@ test('branch-delete: only under the prefix, never the default branch, and not wh
 
   const theirs = setup({ run: answers('', JSON.stringify([{ author: 'owner', type: 'User' }])) });
   assert.equal(await main(['branch-delete', 'agent/y'], theirs.deps), 2);
-  assert.match(theirs.err.join(''), /did not open/);
-  assert.equal(ghCalls(theirs.calls).length, 1);
+  assert.match(theirs.err.join(''), /head of an open PR that this App did not open/);
+  assert.equal(ghCalls(theirs.calls).length, 2, 'the fork read and the head list; no delete');
   const mixed = setup({ run: answers('', JSON.stringify([{ author: 'crew-app[bot]', type: 'Bot' }, { author: 'owner', type: 'User' }])) });
   assert.equal(await main(['branch-delete', 'agent/y'], mixed.deps), 2);
 
@@ -518,5 +521,25 @@ test('the new commands take only their own flags', async () => {
     assert.equal(await main(argv.map((a) => a.replace('{body}', b)), t.deps), 2, argv.join(' '));
     assert.match(t.err.join(''), /usage/);
     assert.deepEqual([t.askedRepos.length, t.calls.length], [0, 0]);
+  }
+});
+
+test('branch-delete also looks at PRs that use the branch as their base: deleting it would close them', async () => {
+  const human = JSON.stringify([{ author: 'owner', type: 'User' }]);
+  const app = JSON.stringify([{ author: 'crew-app[bot]', type: 'Bot' }]);
+  const stacked = setup({ run: answers('', { head: '[]', base: human }) });
+  assert.equal(await main(['branch-delete', 'agent/feature'], stacked.deps), 2);
+  assert.match(stacked.err.join(''), /base of an open PR that this App did not open/);
+  assert.ok(!ghCalls(stacked.calls).some((c) => c.args.includes('DELETE')));
+  const own = setup({ run: answers('', { head: '[]', base: app }) });
+  assert.equal(await main(['branch-delete', 'agent/feature'], own.deps), 0, 'the App\'s own PR on top does not block it');
+});
+
+test('branch-delete refuses in a fork, or when GitHub does not say, because a PR in the parent repo could use the branch', async () => {
+  for (const fork of ['true', '', 'null']) {
+    const t = setup({ run: answers('', '[]', fork) });
+    assert.equal(await main(['branch-delete', 'agent/feature'], t.deps), 2, JSON.stringify(fork));
+    assert.match(t.err.join(''), /fork/);
+    assert.ok(!ghCalls(t.calls).some((c) => c.args.includes('DELETE')));
   }
 });

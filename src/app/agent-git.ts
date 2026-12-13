@@ -17,7 +17,8 @@
  * - The bundle is copied into a private folder, verified, and one branch is fetched from it into a fresh bare repo that has
  *   no config, then pushed from there to one pinned URL. Only branches under a configured prefix, and never the default branch.
  * - Only repos in the settings allowlist (`agent.repos`) are acted on; any other is refused before a token is minted, and the
- *   token is scoped to that one repo. Pr-close and branch-delete touch only what this App opened, under the prefix. Review never approves.
+ *   token is scoped to that one repo. Pr-close closes only a PR this App opened, from a branch under the prefix. Branch-delete removes a branch under the prefix that is not the
+ *   default branch and is not the head or base of an open PR the App did not open (and never in a fork). Review never approves.
  * - The token is asked for with only the permissions the command needs. It is never in a file or in argv, is scrubbed from
  *   output, and is revoked afterwards, also when a signal ends the call.
  *
@@ -414,21 +415,26 @@ export async function prClose(number: string, deps: Deps): Promise<void> {
 }
 
 /**
- * Deletes a branch under the agent prefix. Never the default branch, and never one with an open PR that this App did not open.
- * Closed PRs and PRs the App opened do not block it.
+ * Deletes a branch under the agent prefix. It removes any such branch that is not the default branch, whoever made it,
+ * unless deleting it would close someone else's PR: it refuses while an open PR has the branch as its head or its base
+ * and was not opened by this App (GitHub closes both kinds when the branch goes), and it refuses in a fork, where a PR in
+ * the parent repo could have the branch as its head and this call cannot see it. PRs the App opened do not block it.
  */
 export async function branchDelete(branch: string, deps: Deps): Promise<void> {
   assertBranch(branch);
   assertAgentBranch(branch, deps.branchPrefix);
   await withCredentials(deps, { contents: 'write', pull_requests: 'read' }, async (c) => {
     if (branch.toLowerCase() === (await deps.defaultBranch(deps.repo, c.token)).toLowerCase()) throw new Refused(`refused: ${branch} is the default branch of ${deps.repo}`);
+    const fork = (await exec(deps, c.token, deps.gh, ['api', `repos/${deps.repo}`, '--jq', '.fork'], ghEnv(deps, c), c.dir, 'gh api repo')).trim();
+    if (fork !== 'false') throw new Refused(`refused: ${deps.repo} is a fork, or GitHub did not say it is not; a PR in its parent repo could use ${branch}, so agents do not delete branches there`);
     const owner = deps.repo.split('/')[0] ?? '';
-    const listed = await exec(deps, c.token, deps.gh, ['api', '--method', 'GET', `repos/${deps.repo}/pulls`, '-f', 'state=open', '-f', `head=${owner}:${branch}`, '-f', 'per_page=100', '--jq', '[.[] | {author: .user.login, type: .user.type}]'], ghEnv(deps, c), c.dir, 'gh api pulls');
-    const open: unknown = JSON.parse(listed);
-    if (!Array.isArray(open)) throw new Error("GitHub's list of PRs was not a list");
     const slug = await deps.appLogin();
-    const foreign = open.filter((p) => !openedByApp(p as { author: string; type: string }, slug));
-    if (foreign.length > 0) throw new Refused(`refused: ${branch} has an open PR that this App did not open`);
+    for (const [side, filter] of [['head', `${owner}:${branch}`], ['base', branch]] as const) {
+      const listed = await exec(deps, c.token, deps.gh, ['api', '--method', 'GET', `repos/${deps.repo}/pulls`, '-f', 'state=open', '-f', `${side}=${filter}`, '-f', 'per_page=100', '--jq', '[.[] | {author: .user.login, type: .user.type}]'], ghEnv(deps, c), c.dir, 'gh api pulls');
+      const open: unknown = JSON.parse(listed);
+      if (!Array.isArray(open)) throw new Error("GitHub's list of PRs was not a list");
+      if (open.some((p) => !openedByApp(p as { author: string; type: string }, slug))) throw new Refused(`refused: ${branch} is the ${side} of an open PR that this App did not open`);
+    }
     deps.print(await exec(deps, c.token, deps.gh, ['api', '--method', 'DELETE', `repos/${deps.repo}/git/refs/heads/${branch}`], ghEnv(deps, c), c.dir, 'gh api delete branch'));
   });
 }

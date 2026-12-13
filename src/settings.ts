@@ -57,6 +57,8 @@ export type Settings = {
   testbed: {
     mine: string;
     theirs: string;
+    /** The App's login as `who.agents` lists it, when you have more than one entry. `mine` is checked against that entry, and its name is the one the expected lines show. `null` means any entry that lists the repo. */
+    app: string | null;
     /** The installed agent-git launcher the script calls, or `null` for the default install folder. */
     launcher: string | null;
   } | null;
@@ -79,6 +81,7 @@ const AGENT = /^(app\/)?[\w.-]+(\[bot\])?$/;
 /** Expands a leading `~` and makes the path absolute. */
 const expand = (path: string): string => resolve(path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path);
 
+const agentKey = (login: string): string => login.toLowerCase().replace(/^app\//, '').replace(/\[bot\]$/, '');
 const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /** `agent.repo` first, then `agent.repos` without repeats. Each extra repo must be "owner/name" and owned by the owner. */
@@ -106,17 +109,22 @@ function testbedOf(raw: Partial<NonNullable<Settings['testbed']>> | null, agentR
   }
   const { mine, theirs } = raw;
   const watching = Array.isArray(watched) ? (watched as string[]) : [];
-  const listed = (repo: string): boolean => agents.some((a) => Array.isArray(a.repos) && a.repos.some((r) => sameName(r, repo)));
+  const app = raw.app ?? null;
+  if (app !== null && !(typeof app === 'string' && AGENT.test(app) && agents.some((a) => typeof a?.login === 'string' && agentKey(a.login) === agentKey(app)))) {
+    errors.push('testbed.app: a login that who.agents lists');
+    return null;
+  }
+  const listing = (repo: string, only: boolean): boolean => agents.some((a) => (!only || app === null || (typeof a.login === 'string' && agentKey(a.login) === agentKey(app))) && Array.isArray(a.repos) && a.repos.some((r) => sameName(r, repo)));
   if (sameName(mine, theirs)) errors.push('testbed: mine and theirs must be two different repos');
   for (const [role, repo] of [['mine', mine], ['theirs', theirs]] as const) {
     if (!agentRepos.some((r) => sameName(r, repo))) errors.push(`testbed.${role}: ${repo} must be in agent.repos`);
     if (!watching.some((r) => sameName(r, repo))) errors.push(`testbed.${role}: ${repo} must be in watch.repos`);
   }
-  if (!listed(mine)) errors.push('testbed.mine: must be a repo where who.agents lists the App, so its PRs count as the owner\'s');
-  if (listed(theirs)) errors.push('testbed.theirs: must be a repo where who.agents does not list the App, so its PRs stay someone else\'s');
+  if (!listing(mine, true)) errors.push(`testbed.mine: must be a repo where who.agents lists the App${app === null ? '' : ` (${app})`}, so its PRs count as the owner's`);
+  if (listing(theirs, false)) errors.push('testbed.theirs: must be a repo where who.agents does not list the App, so its PRs stay someone else\'s');
   const launcher = raw.launcher ?? null;
   if (launcher !== null && !(typeof launcher === 'string' && (isAbsolute(launcher) || launcher.startsWith('~/')))) errors.push('testbed.launcher: an absolute path, or "~/..."');
-  return { mine, theirs, launcher: typeof launcher === 'string' ? expand(launcher) : null };
+  return { mine, theirs, app, launcher: typeof launcher === 'string' ? expand(launcher) : null };
 }
 
 export function parseSettings(raw: unknown): Settings {

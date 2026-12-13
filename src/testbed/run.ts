@@ -9,12 +9,21 @@
  */
 import { CASES, caseById, type CaseDef, type ExpectCtx, type Plan } from './cases.ts';
 import { wouldFire, type Activity, type WorkflowFile } from './workflows.ts';
+import { escapeMd } from '../notify/desk.ts';
+import { agentKey } from '../poll/observe.ts';
 import type { Settings } from '../settings.ts';
 
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
-/** The login settings give the App in a repo where `who.agents` lists it, or `null` where it is not listed. */
-const agentLoginFor = (settings: Settings, repo: string): string | null => settings.who.agents.find((a) => a.repos.some((r) => same(r, repo)))?.login ?? null;
+/**
+ * The App's name as the desk prints an author: the bare slug (`app/x`, `x[bot]` and `x` are one), escaped for Markdown.
+ * It comes from the `testbed.app` entry when settings name one, else from the first `who.agents` entry that lists the repo; `null` when none does.
+ */
+export function agentLoginFor(settings: Settings, repo: string): string | null {
+  const named = settings.testbed?.app;
+  const entry = named ? settings.who.agents.find((a) => agentKey(a.login) === agentKey(named)) : settings.who.agents.find((a) => a.repos.some((r) => same(r, repo)));
+  return entry ? escapeMd(agentKey(entry.login)) : null;
+}
 
 export type Result = { code: number; stdout: string; stderr: string };
 
@@ -25,7 +34,18 @@ export type Env = {
   /** `<state.dir>/agent-outbox`: where bodies and bundles are handed to agent-git. */
   outbox: string;
   exec: (file: string, args: string[], o?: { cwd?: string }) => Promise<Result>;
-  fs: { mkdtemp: () => string; mkdirp: (dir: string) => void; write: (path: string, text: string) => void; remove: (path: string) => void };
+  fs: {
+    mkdtemp: () => string;
+    mkdirp: (dir: string) => void;
+    /** Writes a file in a folder of ours (the private temp folder). */
+    write: (path: string, text: string) => void;
+    readFile: (path: string) => Buffer;
+    remove: (path: string) => void;
+    /** Creates a new file in the outbox, never following or replacing anything already there (see outbox.ts). */
+    outboxWrite: (name: string, data: string | Buffer) => void;
+  };
+  /** Runs `cleanup` on SIGINT or SIGTERM, then ends the process. Returns the way to stop listening. */
+  onSignal: (cleanup: () => void) => () => void;
   now: () => Date;
   print: (text: string) => void;
 };
@@ -184,22 +204,26 @@ export async function up(id: string, pr: number | null, env: Env): Promise<numbe
   const repo = tb[c.role];
   const owner = env.settings.who.login;
   const written: string[] = [];
-  const outboxFile = (stem: string, ext: string, text: string): string => {
+  const outboxFile = (stem: string, ext: string, text: string | Buffer): string => {
     const name = outboxName(stem, ext);
-    env.fs.mkdirp(env.outbox);
-    env.fs.write(`${env.outbox}/${name}`, text);
+    env.fs.outboxWrite(name, text);
     written.push(`${env.outbox}/${name}`);
     return name;
   };
   const tmp = env.fs.mkdtemp();
+  const cleanup = (): void => {
+    for (const p of written.splice(0)) env.fs.remove(p);
+    env.fs.remove(tmp);
+  };
+  const stopListening = env.onSignal(cleanup);
   try {
     if (c.mode === 'assisted') {
       if (pr === null) throw new Error(`${c.id} needs --pr <number>: a PR you opened in ${repo}`);
-      const info: unknown = JSON.parse(await gh(env, ['pr', 'view', String(pr), '--repo', repo, '--json', 'author,state,title']));
-      const { author, state } = info as { author?: { login?: string }; state?: string };
+      const info: unknown = JSON.parse(await gh(env, ['pr', 'view', String(pr), '--repo', repo, '--json', 'author,state,title,baseRefName']));
+      const { author, state, baseRefName } = info as { author?: { login?: string }; state?: string; baseRefName?: string };
       if (author?.login?.toLowerCase() !== owner.toLowerCase() || state !== 'OPEN') throw new Error(`PR #${pr} in ${repo} must be open and opened by ${owner}`);
       const plan = c.plan({ prefix: env.settings.agent?.branchPrefix ?? 'agent/', owner, n: 1 });
-      for (const line of await workflowWarnings(env, repo, plan, 'main')) env.print(`${line}\n`);
+      for (const line of await workflowWarnings(env, repo, plan, baseRefName ?? 'main')) env.print(`${line}\n`);
       const body = outboxFile(`testbed-${c.id}-pr${pr}-review`, 'md', plan.review?.body ?? '');
       await agentGitOk(env, ['review', String(pr), '--event', plan.review?.event ?? 'comment', '--body-file', body, '--repo', repo]);
       env.print(`Raised ${c.id} on ${repo}#${pr}. \`down\` cannot undo it: dismiss the review yourself.\n`);
@@ -221,10 +245,10 @@ export async function up(id: string, pr: number | null, env: Env): Promise<numbe
           await git(env, clone, ['add', '--', f.path]);
         }
         await git(env, clone, ['commit', '--quiet', '-m', `testbed: ${c.id} ${n}`]);
+        // Bundled in our private folder, then copied into the outbox as a new file: git must not write where the agent can plant a link.
         const bundle = outboxName(b.name, 'bundle');
-        env.fs.mkdirp(env.outbox);
-        written.push(`${env.outbox}/${bundle}`);
-        await git(env, clone, ['bundle', 'create', `${env.outbox}/${bundle}`, `refs/heads/${b.name}`]);
+        await git(env, clone, ['bundle', 'create', `${tmp}/${bundle}`, `refs/heads/${b.name}`]);
+        outboxFile(b.name, 'bundle', env.fs.readFile(`${tmp}/${bundle}`));
         await agentGitOk(env, ['push', b.name, '--bundle', bundle, '--repo', repo]);
         await git(env, clone, ['checkout', '--quiet', base]);
       }
@@ -248,10 +272,13 @@ export async function up(id: string, pr: number | null, env: Env): Promise<numbe
       throw e;
     }
   } finally {
-    for (const p of written) env.fs.remove(p);
-    env.fs.remove(tmp);
+    stopListening();
+    cleanup();
   }
 }
+
+/** A refusal that is not about the PR or branch but about the call itself: an installed agent-git that predates the verbs, or a repo off its allowlist. */
+const MISUSE = /refused: (usage:|"[^"]*" is not a repo this tool may act on)/;
 
 /** `down`: closes the App's open test-bed PRs and deletes the test-bed branches, in both repos. Anything agent-git refuses is left and listed. */
 export async function down(env: Env): Promise<number> {
@@ -262,12 +289,12 @@ export async function down(env: Env): Promise<number> {
   /** Tells how one agent-git call ended: done, refused (left alone) or failed. */
   const report = (r: Result, verb: string, what: string): void => {
     if (r.code === 0) env.print(`${verb}d ${what}\n`);
-    else if (r.code === 2) {
+    else if (r.code === 2 && !MISUSE.test(r.stderr)) {
       left++;
       env.print(`left ${what}: ${r.stderr.trim()}\n`);
     } else {
       failed++;
-      env.print(`could not ${verb} ${what}: ${r.stderr.trim()}\n`);
+      env.print(`could not ${verb} ${what}: ${r.stderr.trim()}${MISUSE.test(r.stderr) ? ' (is the installed agent-git current? install it again from your clone)' : ''}\n`);
     }
   };
   for (const repo of [tb.mine, tb.theirs]) {

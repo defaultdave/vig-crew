@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseSettings } from '../settings.ts';
 import { CASES } from './cases.ts';
-import { assertReadOnlyGh, down, expectCases, list, prNumberIn, up, type Env, type Result } from './run.ts';
+import { agentLoginFor, assertReadOnlyGh, down, expectCases, list, prNumberIn, up, type Env, type Result } from './run.ts';
 
 const LAUNCHER = '/inst/agent-git';
 const settings = parseSettings({
@@ -32,6 +32,7 @@ function fake(o: Opts = {}) {
   /** What is left in the outbox. */
   const outbox = (): string[] => [...files.keys()].filter((k) => k.startsWith('/state/'));
   const removed: string[] = [];
+  const signal: { handler: (() => void) | null } = { handler: null };
   const ok = (stdout = ''): Result => ({ code: 0, stdout, stderr: '' });
   const exec: Env['exec'] = async (file, args, opts) => {
     calls.push({ file, args, ...(opts?.cwd === undefined ? {} : { cwd: opts.cwd }) });
@@ -48,7 +49,7 @@ function fake(o: Opts = {}) {
     const [a, b = ''] = args;
     if (a === 'repo') return ok();
     if (a === 'pr' && b === 'list') return ok(JSON.stringify(o.prs?.[args[args.indexOf('--repo') + 1] ?? ''] ?? []));
-    if (a === 'pr' && b === 'view') return ok(JSON.stringify(o.prView ?? { author: { login: 'me' }, state: 'OPEN', title: 'mine' }));
+    if (a === 'pr' && b === 'view') return ok(JSON.stringify(o.prView ?? { author: { login: 'me' }, state: 'OPEN', title: 'mine', baseRefName: 'main' }));
     if (b.includes('matching-refs')) return ok(o.refs ?? '');
     if (b.endsWith('/.github/workflows')) return o.workflowsFail ? { code: 1, stdout: '', stderr: 'HTTP 404' } : ok(Object.keys(o.workflows ?? {}).join('\n'));
     const name = b.split('/').at(-1) ?? '';
@@ -59,12 +60,23 @@ function fake(o: Opts = {}) {
     launcher: LAUNCHER,
     outbox: '/state/agent-outbox',
     exec,
-    fs: { mkdtemp: () => '/tmp/tb', mkdirp: () => undefined, write: (p, t) => void files.set(p, t), remove: (p) => void (files.delete(p), removed.push(p)) },
+    fs: {
+      mkdtemp: () => '/tmp/tb',
+      mkdirp: () => undefined,
+      write: (p, t) => void files.set(p, t),
+      readFile: () => Buffer.from('bundle bytes'),
+      remove: (p) => void (files.delete(p), removed.push(p)),
+      outboxWrite: (name, data) => void files.set(`/state/agent-outbox/${name}`, String(data)),
+    },
+    onSignal: (cleanup) => {
+      signal.handler = cleanup;
+      return () => void (signal.handler = null);
+    },
     now: () => new Date('2026-12-13T00:00:00Z'),
     print: (t) => void out.push(t),
   };
   const agent = (verb: string): Call[] => calls.filter((c) => c.file === LAUNCHER && c.args[0] === verb);
-  return { run, calls, out: () => out.join(''), outbox, removed, agent };
+  return { run, calls, out: () => out.join(''), outbox, removed, agent, signal };
 }
 
 const CI = 'on:\n  pull_request:\n  push:\n    branches: [main]\n';
@@ -91,7 +103,7 @@ test('the bundle is made from a clone of the target repo, on a branch off its de
   const t = fake();
   await up('comment', null, t.run);
   const git = t.calls.filter((c) => c.file === 'git').map((c) => c.args.filter((a) => a !== '-c' && !/^(core|commit|user)\./.test(a)));
-  assert.deepEqual(git, [['rev-parse', '--abbrev-ref', 'HEAD'], ['checkout', '--quiet', '-b', 'agent/testbed-comment-1', 'main'], ['add', '--', 'testbed/comment-1.md'], ['commit', '--quiet', '-m', 'testbed: comment 1'], ['bundle', 'create', '/state/agent-outbox/agent-testbed-comment-1.bundle', 'refs/heads/agent/testbed-comment-1'], ['checkout', '--quiet', 'main']]);
+  assert.deepEqual(git, [['rev-parse', '--abbrev-ref', 'HEAD'], ['checkout', '--quiet', '-b', 'agent/testbed-comment-1', 'main'], ['add', '--', 'testbed/comment-1.md'], ['commit', '--quiet', '-m', 'testbed: comment 1'], ['bundle', 'create', '/tmp/tb/agent-testbed-comment-1.bundle', 'refs/heads/agent/testbed-comment-1'], ['checkout', '--quiet', 'main']]);
   assert.ok(t.calls.filter((c) => c.file === 'git').every((c) => c.cwd === '/tmp/tb/repo' && c.args.includes('core.hooksPath=/dev/null')));
   assert.deepEqual(t.calls.find((c) => c.args[0] === 'repo')?.args, ['repo', 'clone', 'me/mine', '/tmp/tb/repo', '--', '--quiet', '--no-tags', '--single-branch']);
 });
@@ -223,4 +235,74 @@ test('list and expect with no case cover every case, with its repo and mode', as
 test('the PR number is read from the URL agent-git prints, and from nothing else', () => {
   assert.equal(prNumberIn('x\nhttps://github.com/o/r/pull/42\n'), 42);
   for (const bad of ['', 'https://example.com/o/r/pull/4', 'https://github.com/o/r/issues/4', 'https://github.com/o/r/pull/0']) assert.equal(prNumberIn(bad), null, bad);
+});
+
+test('the bundle is made in the private folder and copied into the outbox as a new file, never written there by git', async () => {
+  const t = fake();
+  let during: string[] = [];
+  const exec = t.run.exec;
+  t.run.exec = async (file, args, o) => {
+    if (file === LAUNCHER && args[0] === 'push') during = t.outbox();
+    return exec(file, args, o);
+  };
+  await up('comment', null, t.run);
+  assert.deepEqual(during, ['/state/agent-outbox/agent-testbed-comment-1.bundle']);
+  assert.ok(!t.calls.some((c) => c.file === 'git' && c.args.some((a) => a.startsWith('/state/'))), 'no git call names the outbox');
+});
+
+test('an outbox name that cannot be created stops the run, and nothing that was not ours is removed', async () => {
+  const t = fake();
+  t.run.fs.outboxWrite = () => {
+    throw new Error('outbox: x already exists or cannot be created');
+  };
+  await assert.rejects(up('comment', null, t.run), /already exists/);
+  assert.deepEqual(t.removed, ['/tmp/tb'], 'only our own temp folder');
+  assert.equal(t.agent('push').length, 0);
+});
+
+test('a SIGINT or SIGTERM during up removes the clone and the files in the outbox, and the listener is dropped when up ends', async () => {
+  const t = fake();
+  let seen: string[] = [];
+  const exec = t.run.exec;
+  t.run.exec = async (file, args, o) => {
+    if (file === LAUNCHER && args[0] === 'pr') {
+      t.signal.handler?.();
+      seen = t.outbox();
+    }
+    return exec(file, args, o);
+  };
+  await up('comment', null, t.run);
+  assert.deepEqual(seen, [], 'the outbox was emptied when the signal came');
+  assert.ok(t.removed.includes('/tmp/tb'));
+  assert.equal(t.signal.handler, null);
+});
+
+test('the assisted case reads the PR\'s own base for the workflow warning', async () => {
+  const files = { 'review.yml': 'on:\n  pull_request_review:\n    branches: [develop]\n' };
+  const develop = fake({ workflows: files, prView: { author: { login: 'me' }, state: 'OPEN', title: 't', baseRefName: 'develop' } });
+  await up('changes-requested', 5, develop.run);
+  assert.match(develop.out(), /review\.yml: pull_request_review/);
+  const main = fake({ workflows: files });
+  await up('changes-requested', 5, main.run);
+  assert.match(main.out(), /No workflow in me\/mine runs/);
+});
+
+test('down fails when agent-git refuses the call itself (an old install, a repo off the allowlist); a refusal about the PR or branch is only left alone', async () => {
+  for (const stderr of ['refused: usage: agent-git push <branch> ...\n', 'refused: "me/mine" is not a repo this tool may act on (settings agent.repos)\n']) {
+    const t = fake({ prs: { 'me/mine': [{ number: 3, headRefName: 'agent/testbed-comment-1' }] }, refs: '', agent: () => ({ code: 2, stderr }) });
+    assert.equal(await down(t.run), 1, stderr);
+    assert.match(t.out(), /could not close me\/mine#3: refused/);
+    assert.match(t.out(), /install it again/);
+    assert.doesNotMatch(t.out(), /left alone/);
+  }
+});
+
+test('expect names the App as the desk does: the bare slug, escaped; testbed.app picks the entry', () => {
+  const login = (agents: unknown[], app?: string): string | null => {
+    const s = parseSettings({ who: { login: 'me', agents }, state: { dir: '/s' }, watch: { repos: ['me/mine', 'me/theirs'] }, agent: { appConfig: '/c', repo: 'me/home', repos: ['me/mine', 'me/theirs'] }, testbed: { mine: 'me/mine', theirs: 'me/theirs', ...(app ? { app } : {}) } });
+    return agentLoginFor(s, 'me/mine');
+  };
+  assert.equal(login([{ login: 'app/crew_app', repos: ['me/mine'] }]), 'crew\\_app');
+  assert.equal(login([{ login: 'crew-app[bot]', repos: ['me/mine'] }]), 'crew-app');
+  assert.equal(login([{ login: 'other', repos: ['me/mine'] }, { login: 'crew-app', repos: ['me/mine'] }], 'app/crew-app'), 'crew-app');
 });

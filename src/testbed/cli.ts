@@ -1,11 +1,12 @@
 /** `npm run testbed -- list | up <case> [--pr <number>] | down | expect [case]`: see run.ts. */
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { defaultInstallDir } from '../app/agent-git.ts';
 import { loadSettings } from '../settings.ts';
+import { writeOutboxFile } from './outbox.ts';
 import { down, expectCases, list, up, type Env, type Result } from './run.ts';
 
 const USAGE = 'usage: npm run testbed -- list | up <case> [--pr <number>] | down | expect [case]';
@@ -27,7 +28,26 @@ try {
     launcher: settings.testbed?.launcher ?? join(defaultInstallDir(), 'agent-git'),
     outbox: join(settings.state.dir, 'agent-outbox'),
     exec,
-    fs: { mkdtemp: () => mkdtempSync(join(tmpdir(), 'vig-crew-testbed-')), mkdirp: (d) => void mkdirSync(d, { recursive: true }), write: (p, t) => writeFileSync(p, t, { mode: 0o600 }), remove: (p) => rmSync(p, { recursive: true, force: true }) },
+    fs: {
+      mkdtemp: () => mkdtempSync(join(tmpdir(), 'vig-crew-testbed-')),
+      mkdirp: (d) => void mkdirSync(d, { recursive: true }),
+      write: (p, t) => writeFileSync(p, t, { mode: 0o600 }),
+      readFile: (p) => readFileSync(p),
+      remove: (p) => rmSync(p, { recursive: true, force: true }),
+      outboxWrite: (name, data) => writeOutboxFile(join(settings.state.dir, 'agent-outbox'), name, data),
+    },
+    // A Ctrl-C or a kill removes the clone and the files handed to the outbox, then ends with the usual code for the signal.
+    onSignal: (cleanup) => {
+      const handlers = (['SIGINT', 'SIGTERM'] as const).map((sig) => {
+        const handler = (): void => {
+          cleanup();
+          process.exit(sig === 'SIGINT' ? 130 : 143);
+        };
+        process.on(sig, handler);
+        return [sig, handler] as const;
+      });
+      return () => handlers.forEach(([sig, handler]) => process.removeListener(sig, handler));
+    },
     now: () => new Date(),
     print: (t) => void process.stdout.write(t),
   };

@@ -116,7 +116,7 @@ This writes a launchd job (`~/Library/LaunchAgents/vig-crew.tick.plist`) that st
 
 ### Agents as an App
 
-Agents never use your login. They push branches and open or edit PRs as a GitHub App you own, so you can approve what they open and the App's permissions bound what they can do. Settings name the App's config file and the one repo a token is scoped to:
+Agents never use your login. They push branches and open or edit PRs as a GitHub App you own, so you can approve what they open and the App's permissions bound what they can do. Settings name the App's config file, a default repo, and optionally an allowlist of more repos; each token is scoped to the one repo a call names:
 
     "agent": { "appConfig": "~/.config/example-agents/app.conf", "repo": "your-org/your-app" }
 
@@ -142,7 +142,7 @@ The agent hands everything over through the outbox, the folder `agent-outbox` in
     <installed>/agent-git branch-delete <branch>
     <installed>/agent-git review <number> --event comment|request-changes --body-file <name>
 
-Each takes `--repo owner/name` (one of `agent.repos`; with none, `agent.repo`). `pr` also takes `--reviewer <login>`, repeated for more than one. `pr-close` refuses unless the PR was opened by this App from a branch of that repo under `branchPrefix`, and is open; it never deletes the branch. `branch-delete` takes only a branch under `branchPrefix`, never the default branch, and refuses while an open PR from it was opened by anyone but the App. `review` posts a comment or a request for changes and nothing else: there is no approve, because an App's approval could satisfy a ruleset. It refuses a PR the App opened. Which PRs are the App's is asked of GitHub with the App's own key (`GET /app`), not taken from the caller.
+Each takes `--repo owner/name` (one of `agent.repos`; with none, `agent.repo`). `pr` also takes `--reviewer <login>`, repeated for more than one. `pr-close` refuses unless the PR was opened by this App from a branch of that repo under `branchPrefix`, and is open; it never deletes the branch. `branch-delete` removes a branch under `branchPrefix` that is not the default branch, whoever made it (it does not check that the App did). It refuses while an open PR has the branch as its head or its base and was not opened by the App, because GitHub closes both kinds when the branch goes, and it refuses in a fork, where a PR in the parent repo could use the branch and cannot be seen from here. `review` posts a comment or a request for changes and nothing else: there is no approve, because an App's approval could satisfy a ruleset. It refuses a PR the App opened. Which PRs are the App's is asked of GitHub with the App's own key (`GET /app`), not taken from the caller.
 
 **After merging a change to `agent-git`, install it again** from your separate clone (the command above, with the new `--sha`). The installed copy does not change by itself, so it has none of these verbs until you do.
 
@@ -154,7 +154,7 @@ What it guarantees:
 - **One small token per call, never on disk.** It is scoped to the one repo and asked for only the permissions that command needs (push: Contents write; pr: Pull requests write, Contents read; pr-body: Pull requests write; issue-comment: Issues write; pr-close and review: Pull requests write; branch-delete: Contents write and Pull requests read). A reply with a wider repo list or more permissions is refused and revoked. The token is revoked when the call ends, and also when SIGINT, SIGTERM or SIGHUP ends it: the handlers stay until the revoke is done and a second signal does nothing meanwhile.
 - **The token stays out of sight.** `git` and `gh` start with an environment built from nothing and no shell. The token is in no file: git's credential script reads it from a descriptor only that git child inherits and answers only the password prompt of the App's account on github.com, and `gh` has it in its own environment for that one spawn. It is never in argv, in a file, or in output. Per-call folders hold no secret, are removed on exit, and stale ones are swept at the next start.
 
-**Add this repo to an existing App installation.** In GitHub, open the App's installation (Settings, Applications, Configure), choose "Only select repositories", and add this repo. Do not choose all repositories.
+**Add the repos to an existing App installation.** In GitHub, open the App's installation (Settings, Applications, Configure), choose "Only select repositories", and add `agent.repo` and every repo in `agent.repos`, the test-bed repos included. Do not choose all repositories. An installation covers one account, and a token is asked for by repo name inside it, so every repo in the allowlist must belong to the account the installation is on (`agent.repos` entries must be owned by `who.login`, so keep `agent.repo` there too). Settings cannot check that the installation covers a repo; a repo it does not cover fails at the first token request.
 
 **Permissions** (read and write): Contents, Pull requests, Issues (for `issue-comment`); Metadata read comes with every App. No Checks, Commit statuses, Workflows, Administration, Secrets or Actions. Without Workflows the App cannot push changes under `.github/`, so those stay your push.
 
@@ -164,17 +164,17 @@ What it guarantees:
 
 `npm run testbed` raises scripted cases in two watched test-bed repos, so the desk, alerts and the stalled rule are checked against real GitHub. It acts only through the installed `agent-git`, as the App; your own `gh` is used to read (a clone, the workflow files, open PRs and branches) and a guard in the script refuses any other `gh` call. Settings name the repos:
 
-    "agent":   { "appConfig": "...", "repo": "your-org/your-app", "repos": ["you/bed-mine", "you/bed-theirs"] },
-    "testbed": { "mine": "you/bed-mine", "theirs": "you/bed-theirs", "launcher": "~/.local/share/vig-crew/agent-git/agent-git" }
+    "agent":   { "appConfig": "...", "repo": "you/your-app", "repos": ["you/bed-mine", "you/bed-theirs"] },
+    "testbed": { "mine": "you/bed-mine", "theirs": "you/bed-theirs", "app": "your-app-login", "launcher": "~/.local/share/vig-crew/agent-git/agent-git" }
 
-Both repos must be in `agent.repos` and `watch.repos`. `mine` must be a repo where `who.agents` lists the App, so its PRs count as yours; `theirs` must be one where it does not, so its PRs stay someone else's. `launcher` is optional (that path is the default).
+Both repos must be in `agent.repos` and `watch.repos`. `mine` must be a repo where `who.agents` lists the App, so its PRs count as yours; `theirs` must be one where it does not, so its PRs stay someone else's. `app` is optional: the App's login as `who.agents` lists it. With more than one entry, name the one that is the App; `mine` is then checked against that entry, and its name is the one `expect` shows. `launcher` is optional (that path is the default).
 
     npm run testbed -- list              every case, its repo, and what the desk and alerts should show
     npm run testbed -- up <case>         raise one (changes-requested also takes --pr <your PR number>)
     npm run testbed -- expect [case]     the expected lines, with times worked out from the open PR
     npm run testbed -- down              close the App's test-bed PRs and delete its test-bed branches
 
-Everything is on branches `<branchPrefix>testbed-<case>-<n>` and in files under `testbed/`; `down` touches nothing else, and lists whatever `agent-git` refused. Before raising a case, `up` reads the repo's workflow files and prints which workflows the case will start; read that list first, since a test-bed PR runs the repo's own checks.
+Everything is on branches `<branchPrefix>testbed-<case>-<n>` and in files under `testbed/`; `down` touches nothing else, and lists whatever `agent-git` refused. The script writes into the agent outbox, which the sandboxed agent can also write, so each file is created new (`O_EXCL`, `O_NOFOLLOW`) in an outbox that is checked not to be a link, and a bundle is made in a private temp folder and copied in. A planted name stops the run rather than being followed. Ctrl-C or a kill during `up` removes the temp folder and the files it handed over. Before raising a case, `up` reads the repo's workflow files and prints which workflows the case will start; read that list first, since a test-bed PR runs the repo's own checks.
 
 | Case | Repo | Mode | What it checks |
 | --- | --- | --- | --- |
