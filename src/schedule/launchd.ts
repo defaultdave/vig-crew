@@ -5,8 +5,6 @@
 
 /** The job's name in launchd. Generic: it names the tool, not its owner. */
 export const LABEL = 'vig-crew.tick';
-/** launchd starts a tick this often; the tick decides whether a poll is due. */
-export const TICK_SECONDS = 60;
 
 /** What the job runs, and where. */
 export type Job = {
@@ -19,6 +17,8 @@ export type Job = {
   stateDir: string | null;
   /** Folder for the job's own output: the state folder's `logs`. */
   logDir: string;
+  /** Seconds between ticks; the tick decides whether a poll is due. */
+  tickSeconds: number;
   /** PATH for the job, so it finds `gh`, `osascript`, `ioreg` and `security`. */
   path: string;
 };
@@ -56,7 +56,7 @@ export function plist(job: Job): string {
   <key>Label</key>${str(LABEL)}
   <key>ProgramArguments</key>
   <array>${[job.node, job.script, 'tick', '--settings', job.settingsPath, ...(job.stateDir === null ? [] : ['--state', job.stateDir])].map(str).join('')}</array>
-  <key>StartInterval</key><integer>${TICK_SECONDS}</integer>
+  <key>StartInterval</key><integer>${job.tickSeconds}</integer>
   <key>RunAtLoad</key><true/>
   <key>ProcessType</key><string>Background</string>
   <key>EnvironmentVariables</key>

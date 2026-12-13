@@ -11,7 +11,8 @@
     "poll": "node src/poll/cli.ts",
     "notify": "node src/notify/cli.ts",
     "tick": "node src/schedule/cli.ts tick",
-    "schedule": "node src/schedule/cli.ts"
+    "schedule": "node src/schedule/cli.ts",
+    "setup": "node src/setup/cli.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

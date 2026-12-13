@@ -20,10 +20,18 @@ export type Settings = {
     /** Where alerts go while the owner is away, or `null` for nowhere. The address lives in the keychain item named here. */
     chat: { adapter: 'slack-webhook'; keychainItem: string } | null;
   };
+  /** How the launchd job runs, once installed (RFC 5.10). */
+  schedule: {
+    /** Seconds between ticks. A tick polls only when the day or night interval is due, and redraws the desk. */
+    tickSeconds: number;
+  };
 };
 
 export const defaultPath = (): string =>
   process.env.VIG_CREW_SETTINGS ?? join(homedir(), '.config', 'vig-crew', 'settings.json');
+
+/** Shorter ticks only spend time starting processes: the poll itself is never due more than once a minute. */
+export const MIN_TICK_SECONDS = 10;
 
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 /** Checked by type first: `true >= 1` and `"5" >= 1` hold in JavaScript, and `[["o/r"]]` passes a regex test. */
@@ -35,7 +43,7 @@ const expand = (path: string): string => resolve(path === '~' || path.startsWith
 
 export function parseSettings(raw: unknown): Settings {
   const errors: string[] = [];
-  const s = raw as (Omit<Partial<Settings>, 'alerts'> & { alerts?: Partial<Settings['alerts']> }) | null;
+  const s = raw as (Omit<Partial<Settings>, 'alerts' | 'schedule'> & { alerts?: Partial<Settings['alerts']>; schedule?: Partial<Settings['schedule']> }) | null;
   if (!s || typeof s !== 'object') throw new Error('settings: not an object');
 
   if (typeof s.who?.login !== 'string' || !s.who.login) errors.push('who.login: required');
@@ -67,8 +75,13 @@ export function parseSettings(raw: unknown): Settings {
     errors.push('alerts.chat: { "adapter": "slack-webhook", "keychainItem": "<keychain item name>" } or null');
   }
 
+  const tickSeconds = s.schedule?.tickSeconds ?? 60;
+  if (!(isNum(tickSeconds) && Number.isInteger(tickSeconds) && tickSeconds >= MIN_TICK_SECONDS)) errors.push(`schedule.tickSeconds: a whole number, at least ${MIN_TICK_SECONDS}`);
+  // A tick longer than the shortest poll interval would stretch that interval and look like a missed window on every tick.
+  else if (isNum(poll.day) && isNum(poll.night) && tickSeconds > Math.min(poll.day, poll.night) * 60) errors.push('schedule.tickSeconds: no longer than the shortest poll interval');
+
   if (errors.length) throw new Error(`settings:\n  ${errors.join('\n  ')}`);
-  return { who: { login: s.who!.login, teams }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat } };
+  return { who: { login: s.who!.login, teams }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat }, schedule: { tickSeconds } };
 }
 
 export function loadSettings(path = defaultPath()): Settings {
