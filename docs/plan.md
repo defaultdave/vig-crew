@@ -2,7 +2,7 @@
 
 The RFC (`docs/rfc.md`) owns what and why. This owns how and when. Each step has a gate; no step starts past an open gate. A step that calls a model, runs unattended or moves private material into this repo also has a stop rule: a bar that, when hit, stops the work until the cause is fixed. Numbers marked (start) are guesses to calibrate.
 
-**Now:** steps 0 and 1 are done. The step 1 live run (2026-12-13) read 7 of the owner's repos, kept 5 PRs that match the GitHub pages field by field, and a second run fired nothing new. Step 2 has started: the desk and Mac notifications are merged, chat when away and the schedule are merged, and setup (a questionnaire that writes settings and offers to install the schedule) is built. Next: install the schedule through setup, start the 5 working days the gate needs, and build piece 4, the baseline.
+**Now:** steps 0 and 1 are done. The step 1 live run (2026-12-13) read 7 of the owner's repos, kept 5 PRs that match the GitHub pages field by field, and a second run fired nothing new. Step 2 has started: the desk and Mac notifications are merged, chat when away and the schedule are merged, and setup (a questionnaire that writes settings and offers to install the schedule) is built. Setup (`npm run setup`) is merged too. Next, in a fresh session: remove the "work machine" references, install the schedule through setup (approved), start the 5 working days the gate needs, and build piece 4, the baseline. The pick-up table below says where each stands.
 
 Pick up here:
 
@@ -15,10 +15,11 @@ Pick up here:
 | Step 2, piece 1: desk and Mac notifications (PR 6) | merged 2026-12-13 | Claude, merged when green |
 | Step 2, piece 2: chat when away (PR 7) | merged 2026-12-13; chat stays off until the owner adds the Slack webhook to the keychain | Claude; the webhook is the owner's |
 | Step 2, piece 3: the schedule, its lock and time limits (PR 8) | merged 2026-12-13 | Claude, merged when green |
-| Setup questionnaire, the schedule optional (`npm run setup`) | built and reviewed; PR open | Claude, merged when green |
-| Install the schedule on the owner's Mac | approved 2026-12-13, through setup once it merges | Claude |
+| Setup questionnaire, the schedule optional (`npm run setup`, PR 9) | merged 2026-12-13; reviewed, 9 findings fixed | Claude, merged when green |
+| Install the schedule on the owner's Mac | approved 2026-12-13, not done yet: run `npm run setup` outside the sandbox (it writes `~/.config` and calls launchctl), keep each answer with Enter, write, then answer y to install. Then check `logs/tick.log` and the desk after a few ticks | Claude, in the next session |
 | Step 2 gate: 5 working days (start) on the schedule with no duplicate and no missed alert | starts once the schedule is installed | owner's time |
 | Step 2, piece 4: baseline of merged and closed PRs, 4 weeks (start) before step 1 | todo | Claude |
+| Remove references to "work machine": `docs/carry-over.md` lines 13 and 135, `docs/plan.md` step 12 and the note under the step table, `docs/rfc.md` line 52, `docs/trace.md` line 17 | asked 2026-12-13, not started | Claude, in the next session |
 | A PR the Copilot agent opened in the owner's repo is not kept: its author is the agent and it asks no review of the owner (RFC 5.4 roles) | asked, not answered | owner: keep as is, or count such PRs as the owner's |
 | Lint, a ruleset on `main`, a names check (RFC 9.10) | asked, not answered | owner. Suggested: oxlint, since the usual TypeScript lint plugin does not accept this compiler version yet; a ruleset that needs a PR and a green check; a names check in CI and before push |
 | A licence file | asked, not answered | owner |
