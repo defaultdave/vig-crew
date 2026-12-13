@@ -12,7 +12,7 @@ Issues on this repo are the work list, grouped in six milestones and shown on th
 |---|---|---|
 | Step 2: notify and schedule | #10 to #13 | What is left of step 2, and its gate |
 | Repo decisions | #14 to #17 | Lint, ruleset and names check; the licence; PRs opened by a coding agent; the box. All answered 2026-12-13, each now work to do |
-| One home | #18 to #21 | This change; the inventory of the private repo; moving the monitor in; the monitor's one screen |
+| One home | #18 to #21, #53 | This change; the inventory of the private repo; moving the monitor in; the monitor's one screen; tests for the crew |
 | Ticket workflow | #22 to #31 | The hand-run ticket loop, the main chat, the ledger: the earlier one-orchestrator design, reconciled with the RFC first (#22) |
 | Steps 3 to 12 | #32 to #41 | One tracking issue per step below |
 | Lead and planning | #42 to #51 | Backlog with no step yet: tickets, the team's work, waiting on others, status drafts, plan against actuals, after merge, one list for the day |
