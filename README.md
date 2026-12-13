@@ -29,7 +29,7 @@ Node 24 or later.
 
 ### CI
 
-On every PR and every push to `main`: `check (ubuntu-latest)` and `check (macos-latest)` (type check, lint, tests, and the monitor's own checks), `names` (the names check, Linux only; see below), `analyze (javascript-typescript)` (CodeQL), and `dependency-review` (fails on a high-severity advisory in a changed dependency; it needs the dependency graph turned on, see the owner steps below). CodeQL also runs weekly. `lint-workflows` (actionlint and zizmor) runs only when a PR or push changes something under `.github/`, so it is not a required check. Dependabot opens weekly updates for npm (root and `tools/monitor`) and GitHub Actions. `NAMES_LIST` is an optional repository secret the owner sets; only the `names` job sees it, and without it the check runs the generic patterns only.
+On every PR and every push to `main`: `check (ubuntu-latest)` and `check (macos-latest)` (type check, lint, tests, and the monitor's own checks), `names` (the names check, Linux only; see below), `analyze (javascript-typescript)` (CodeQL). On PRs only: `dependency-review` (fails on a high-severity advisory in a changed dependency; it needs the dependency graph turned on, see the owner steps below). CodeQL also runs weekly. `lint-workflows` (actionlint and zizmor) runs only when a PR or push changes something under `.github/`, so it is not a required check. Dependabot opens weekly updates for npm (root and `tools/monitor`) and GitHub Actions. `NAMES_LIST` is an optional repository secret the owner sets; only the `names` job sees it, and without it the check runs the generic patterns only.
 
 ### Names check
 
@@ -77,7 +77,8 @@ Settings are changed by the owner, not by a script here. Do these in order, sign
                   { "context": "check (ubuntu-latest)", "integration_id": 15368 },
                   { "context": "check (macos-latest)", "integration_id": 15368 },
                   { "context": "analyze (javascript-typescript)", "integration_id": 15368 },
-                  { "context": "dependency-review", "integration_id": 15368 }
+                  { "context": "dependency-review", "integration_id": 15368 },
+                  { "context": "names", "integration_id": 15368 }
                 ]
               }
             }
