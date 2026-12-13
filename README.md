@@ -116,11 +116,11 @@ This writes a launchd job (`~/Library/LaunchAgents/vig-crew.tick.plist`) that st
 
 ### Agents as an App
 
-Agents never use your login. They push branches and open or edit PRs as a GitHub App you own, so you can approve what they open and the App's permissions bound what they can do. Settings name the App's config file and the one repo a token is scoped to:
+Agents never use your login. They push branches and open or edit PRs as a GitHub App you own, so you can approve what they open and the App's permissions bound what they can do. Settings name the App's config file, a default repo, and optionally an allowlist of more repos; each token is scoped to the one repo a call names:
 
-    "agent": { "appConfig": "~/.config/example-agents/app.conf", "repo": "your-org/your-app" }
+    "agent": { "appConfig": "~/.config/example-agents/app.conf", "repo": "you/your-app", "repos": ["you/bed-mine", "you/bed-theirs"] }
 
-Both are required once the section exists; there is no default path. `branchPrefix` is optional (default `agent/`): agents push only to, and open PRs only from, branches under it. `claude/` is refused, because your own sessions branch there and the App could otherwise fast-forward your open PR branches. The config is `KEY=VALUE` lines: `APP_ID`, `APP_INSTALLATION_ID`, `APP_KEY` (the signing key; a relative path is taken from the config's folder) and optionally `APP_CLIENT_ID`.
+Both are required once the section exists; there is no default path. `repo` is the default repo. `repos` is optional: a list of other repos that `agent-git` may act on when a call names one with `--repo owner/name` (`repo` is always in the list). When `repos` is given, every entry must be owned by `who.login` and by the same account as `repo`, because one App installation covers one account. Any repo not listed is refused before a token is minted, and a token is scoped to the one repo the call names. `branchPrefix` is optional (default `agent/`): agents push only to, and open PRs only from, branches under it. `claude/` is refused, because your own sessions branch there and the App could otherwise fast-forward your open PR branches. The config is `KEY=VALUE` lines: `APP_ID`, `APP_INSTALLATION_ID`, `APP_KEY` (the signing key; a relative path is taken from the config's folder) and optionally `APP_CLIENT_ID`.
 
 **Install it from a separate clone.** `agent-git` runs outside the agent sandbox, so it must never run code the agent can edit. That includes the installer, and the bytes it installs. The installer's own code comes from a clone of this repo kept where no agent can write (for example `~/.local/src/vig-crew`, never under the Workspace the agent can write, never under `$TMPDIR`); run it with an absolute node, not through npm (npm would run whatever is in `node_modules/.bin`). The files it installs come from nowhere local: it clones the repo afresh from GitHub into a private temp folder, so every object is hashed on arrival, runs `git fsck --strict`, checks that the commit you named is in it, reads the files with `git show <sha>:<file>` with replace refs off, and deletes the clone.
 
@@ -138,20 +138,52 @@ The agent hands everything over through the outbox, the folder `agent-outbox` in
     <installed>/agent-git pr <base> <title> --head <branch> --body-file <name>
     <installed>/agent-git pr-body <number> --body-file <name>
     <installed>/agent-git issue-comment <number> --body-file <name>
+    <installed>/agent-git pr-close <number>
+    <installed>/agent-git branch-delete <branch>
+    <installed>/agent-git review <number> --event comment|request-changes --body-file <name>
+
+Each takes `--repo owner/name` (one of `agent.repos`; with none, `agent.repo`). `pr` also takes `--reviewer <login>`, repeated for more than one. `pr-close` refuses unless the PR was opened by this App from a branch of that repo under `branchPrefix`, and is open; it never deletes the branch. `branch-delete` removes a branch under `branchPrefix` that is not the default branch, whoever made it (it does not check that the App did). It refuses while an open PR has the branch as its head or its base and was not opened by the App, because GitHub closes both kinds when the branch goes, and it reads both lists of PRs in full, refusing if a list is longer than 500 (taken as cut short). It also refuses when the repo is a fork, has any forks, or GitHub does not say it has none (`fork` is not false or `forks_count` is not 0), because a PR in another repo could use the branch as its head and cannot be seen from here. `review` posts a comment or a request for changes and nothing else: there is no approve, because an App's approval could satisfy a ruleset. It refuses a PR the App opened. Which PRs are the App's is asked of GitHub with the App's own key (`GET /app`), not taken from the caller.
+
+**After merging a change to `agent-git`, install it again** from your separate clone (the command above, with the new `--sha`). The installed copy does not change by itself, so it has none of these verbs until you do.
 
 What it guarantees:
 
 - **Settings are fixed.** The installed copy reads `~/.config/vig-crew/settings.json` by the passwd home, never `VIG_CREW_SETTINGS` or `$HOME`, so a caller cannot repoint the repo, the App config or the branch prefix. `agent.appConfig` and `state.dir` must be absolute or start with `~/`; a relative path would mean the caller's working folder.
 - **Only the outbox is read, and never the agent's `.git`.** A body or bundle must be a bare file name, a direct child of the outbox: no `/`, no `..`. The outbox must be a real folder, not a link. `agent-git` moves into it, checks it is the folder it checked, and opens the name relative to it without following a link, so nothing can be swapped underneath. The file must be regular, with one name (a hard link to the App config is refused), and within the size cap. A body that holds `PRIVATE KEY` is refused.
 - **Push is from a bundle, to one branch.** The bundle is copied into a private folder, verified, and only `refs/heads/<branch>` is fetched from it into a fresh bare repo with no config, then pushed from there to the one pinned URL. No URL rewrite, proxy or object store of the agent's is involved. `push` never forces, only takes branches under `branchPrefix`, and refuses the repo's default branch (asked of GitHub).
-- **One small token per call, never on disk.** It is scoped to the one repo and asked for only the permissions that command needs (push: Contents write; pr: Pull requests write, Contents read; pr-body: Pull requests write; issue-comment: Issues write). A reply with a wider repo list or more permissions is refused and revoked. The token is revoked when the call ends, and also when SIGINT, SIGTERM or SIGHUP ends it: the handlers stay until the revoke is done and a second signal does nothing meanwhile.
+- **One small token per call, never on disk.** It is scoped to the one repo and asked for only the permissions that command needs (push: Contents write; pr: Pull requests write, Contents read; pr-body: Pull requests write; issue-comment: Issues write; pr-close and review: Pull requests write; branch-delete: Contents write and Pull requests read). A reply with a wider repo list or more permissions is refused and revoked. The token is revoked when the call ends, and also when SIGINT, SIGTERM or SIGHUP ends it: the handlers stay until the revoke is done and a second signal does nothing meanwhile.
 - **The token stays out of sight.** `git` and `gh` start with an environment built from nothing and no shell. The token is in no file: git's credential script reads it from a descriptor only that git child inherits and answers only the password prompt of the App's account on github.com, and `gh` has it in its own environment for that one spawn. It is never in argv, in a file, or in output. Per-call folders hold no secret, are removed on exit, and stale ones are swept at the next start.
 
-**Add this repo to an existing App installation.** In GitHub, open the App's installation (Settings, Applications, Configure), choose "Only select repositories", and add this repo. Do not choose all repositories.
+**Add the repos to an existing App installation.** In GitHub, open the App's installation (Settings, Applications, Configure), choose "Only select repositories", and add `agent.repo` and every repo in `agent.repos`, the test-bed repos included. Do not choose all repositories. An installation covers one account, and a token is asked for by repo name inside it, so every repo in the allowlist must belong to the account the installation is on (`agent.repos` entries must be owned by `who.login`, so keep `agent.repo` there too). Settings cannot check that the installation covers a repo; a repo it does not cover fails at the first token request.
 
 **Permissions** (read and write): Contents, Pull requests, Issues (for `issue-comment`); Metadata read comes with every App. No Checks, Commit statuses, Workflows, Administration, Secrets or Actions. Without Workflows the App cannot push changes under `.github/`, so those stay your push.
 
 **The signing key** lives outside the repo and cannot be read inside the agent sandbox. That is why the installed `agent-git` is an approved command and runs outside it.
+
+### Test bed
+
+`npm run testbed` raises scripted cases in two watched test-bed repos, so the desk, alerts and the stalled rule are checked against real GitHub. It acts only through the installed `agent-git`, as the App; your own `gh` is used to read (a clone, the workflow files, open PRs and branches) and a guard in the script refuses any other `gh` call. Settings name the repos:
+
+    "agent":   { "appConfig": "...", "repo": "you/your-app", "repos": ["you/bed-mine", "you/bed-theirs"] },
+    "testbed": { "mine": "you/bed-mine", "theirs": "you/bed-theirs", "app": "your-app-login", "launcher": "~/.local/share/vig-crew/agent-git/agent-git" }
+
+Both repos must be in `agent.repos` and `watch.repos`. `mine` must be a repo where `who.agents` lists the App, so its PRs count as yours; `theirs` must be one where it does not, so its PRs stay someone else's. `app` is optional: the App's login as `who.agents` lists it. With more than one entry, name the one that is the App; `mine` is then checked against that entry, and its name is the one `expect` shows. `launcher` is optional (that path is the default).
+
+    npm run testbed -- list              every case, its repo, and what the desk and alerts should show
+    npm run testbed -- up <case>         raise one (changes-requested also takes --pr <your PR number>)
+    npm run testbed -- expect [case]     the expected lines, with times worked out from the open PR
+    npm run testbed -- down              close the App's test-bed PRs and delete its test-bed branches
+
+Everything is on branches `<branchPrefix>testbed-<case>-<n>` and in files under `testbed/`; `down` touches nothing else, and lists whatever `agent-git` refused. The script writes into the agent outbox, which the sandboxed agent can also write, so each file is created new (`O_EXCL`, `O_NOFOLLOW`) in an outbox that is checked not to be a link, and a bundle is made in a private temp folder and copied in. A planted name stops the run rather than being followed. Ctrl-C or a kill during `up` removes the temp folder and the files it handed over. Before raising a case, `up` reads the repo's workflow files and prints which workflows the case will start; read that list first, since a test-bed PR runs the repo's own checks.
+
+| Case | Repo | Mode | What it checks |
+| --- | --- | --- | --- |
+| `review-requested` | theirs | automatic | the App's PR asks for your review: notification and a to-do line |
+| `stalled` | mine | automatic | a PR that counts as yours, left quiet for `watch.stalledHours`: a to-do line, no notification. Only your PRs stall |
+| `comment` | mine | automatic | the App comments on its PR: a to-do line marked bots only, no notification |
+| `ci-failing` | mine | automatic | a badly formatted JSON file, to fail a format check. Fails only where the repo checks formatting under `testbed/` |
+| `conflict` | mine | automatic | two branches add one file differently and the PR goes from one into the other: a conflict |
+| `changes-requested` | mine | assisted | the App requests changes on a PR you opened, given with `--pr`. The App cannot open a PR as you, and cannot dismiss its review, so you do both ends |
 
 ## Licence
 

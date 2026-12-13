@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createPublicKey, createVerify, generateKeyPairSync } from 'node:crypto';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
-import { mintToken, parseConf, revokeToken, signAppJwt } from './token.ts';
+import { appSlugOf, mintToken, parseConf, revokeToken, signAppJwt } from './token.ts';
 
 // A throwaway key made here: no real key is ever read.
 const { privateKey: signingKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
@@ -99,4 +99,15 @@ test('mint: refusals and bad answers say why', async () => {
   await assert.rejects(mint(fakeFetch(201, { repository_selection: 'selected' }).fetch), /no token/);
   await assert.rejects(mint(fakeFetch(201, reply()).fetch, 'APP_ID=1\n'), /missing APP_INSTALLATION_ID/);
   await assert.rejects(mintToken({ confPath: '/c/app.conf', repo: 'no-owner', permissions: ASKED, readFile: files() }), /owner\/name/);
+});
+
+test('appSlugOf asks GitHub who the App is with a JWT, never an installation token; a refusal or a reply without a slug fails', async () => {
+  const ok = fakeFetch(200, { slug: 'crew-app', id: 1 });
+  assert.equal(await appSlugOf({ confPath: '/c/app.conf', fetch: ok.fetch, readFile: files(), now: () => NOW }), 'crew-app');
+  assert.equal(ok.sent[0]!.url, 'https://api.github.com/app');
+  const auth = (ok.sent[0]!.init.headers as Record<string, string>).Authorization!;
+  assert.deepEqual(claims(auth.replace('Bearer ', '')), { iat: NOW - 60, exp: NOW + 540, iss: '111' });
+  for (const [status, body, re] of [[401, {}, /HTTP 401/], [200, {}, /no App slug/], [200, { slug: 'a b' }, /no App slug/]] as const) {
+    await assert.rejects(appSlugOf({ confPath: '/c/app.conf', fetch: fakeFetch(status, body).fetch, readFile: files(), now: () => NOW }), re);
+  }
 });

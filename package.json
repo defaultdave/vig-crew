@@ -17,7 +17,8 @@
     "setup": "node src/setup/cli.ts",
     "lint": "oxlint . --deny-warnings",
     "names": "node src/names/cli.ts",
-    "hooks": "node src/names/hooks-cli.ts"
+    "hooks": "node src/names/hooks-cli.ts",
+    "testbed": "node src/testbed/cli.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

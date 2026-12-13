@@ -19,11 +19,12 @@ function slurp(dir: string): string[] {
 }
 
 /** A fake git and gh: reads answer like a worktree of me/app on a branch, everything else succeeds. */
-function setup(over: { run?: Override; token?: (p: Permissions) => Promise<string>; revoke?: (t: string) => Promise<void>; defaultBranch?: string } = {}) {
+function setup(over: { run?: Override; token?: (repo: string, p: Permissions) => Promise<string>; revoke?: (t: string) => Promise<void>; defaultBranch?: string } = {}) {
   const calls: Call[] = [];
   const out: string[] = [];
   const err: string[] = [];
   const asked: Permissions[] = [];
+  const askedRepos: string[] = [];
   const revoked: string[] = [];
   const exits: number[] = [];
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-git-test-')));
@@ -34,11 +35,13 @@ function setup(over: { run?: Override; token?: (p: Permissions) => Promise<strin
     git: '/bin/git',
     gh: '/bin/gh',
     repo: 'me/app',
+    repos: ['me/app', 'me/bed', 'me/other'],
     outbox,
     branchPrefix: 'agent/',
     runRoot: join(root, 'run'),
     home: '/h/x',
-    token: over.token ?? (async (p) => (asked.push(p), TOKEN)),
+    token: over.token ?? (async (repo, p) => (askedRepos.push(repo), asked.push(p), TOKEN)),
+    appLogin: async () => 'crew-app',
     revoke: over.revoke ?? (async (t) => void revoked.push(t)),
     defaultBranch: async () => over.defaultBranch ?? 'main',
     run: (file, args, o) => {
@@ -64,7 +67,7 @@ function setup(over: { run?: Override; token?: (p: Permissions) => Promise<strin
     writeFileSync(join(outbox, name), 'fake bundle');
     return name;
   };
-  return { deps, calls, out, err, asked, revoked, exits, root, outbox, body, bundle };
+  return { deps, calls, out, err, asked, askedRepos, revoked, exits, root, outbox, body, bundle };
 }
 
 const writers = (calls: Call[]) => calls.filter((c) => c.file === '/bin/gh' || ['push', 'init', 'fetch', 'bundle'].includes(c.args[0]!));
@@ -355,4 +358,208 @@ test('stale per-call folders are swept at startup; recent ones are left', () => 
   assert.deepEqual(readdirSync(root).sort(), ['keep-me', 'run-new']);
   assert.doesNotThrow(() => sweepStale(join(root, 'missing')));
   assert.ok(statSync(root).isDirectory());
+});
+
+// ---- the repo allowlist and the verbs the test bed uses ----
+
+const ghCalls = (calls: Call[]) => calls.filter((c) => c.file === '/bin/gh');
+const facts = (over: Partial<{ author: string; type: string; head: string; headRepo: string | null; state: string }> = {}) => JSON.stringify({ author: 'crew-app[bot]', type: 'Bot', head: 'agent/testbed-x-1', headRepo: 'me/app', state: 'open', ...over });
+/** A fake gh whose `api` reads answer with these bodies; everything else succeeds. */
+const answers = (pull: string, pulls: string | { head: string; base: string } = '[]', fork = '{"fork":false,"forks":0}'): Override => (file, a) => {
+  if (file !== '/bin/gh' || a[0] !== 'api') return undefined;
+  if (/^repos\/[^/]+\/[^/]+$/.test(a[1] ?? '')) return { stdout: `${fork}\n` };
+  if (a.includes('GET')) {
+    const json = typeof pulls === 'string' ? pulls : a.some((x) => x.startsWith('head=')) ? pulls.head : pulls.base;
+    return { stdout: (JSON.parse(json) as unknown[]).map((p) => JSON.stringify(p)).join('\n') };
+  }
+  if (a.includes('--jq')) return { stdout: pull };
+  return undefined;
+};
+
+test('--repo picks one repo from the allowlist: the token, gh and the pinned push URL all follow it, spelled as settings spell it; with none, the default', async () => {
+  const t = setup();
+  assert.equal(await main(['issue-comment', '60', '--repo', 'ME/Bed', '--body-file', t.body('hi')], t.deps), 0);
+  assert.equal(await main(['issue-comment', '60', '--body-file', t.body('hi')], t.deps), 0);
+  assert.equal(await main(['push', 'agent/x', '--repo', 'me/other', '--bundle', t.bundle()], t.deps), 0);
+  assert.deepEqual(t.askedRepos, ['me/bed', 'me/app', 'me/other']);
+  assert.deepEqual(ghCalls(t.calls).map((c) => c.args[4]), ['me/bed', 'me/app']);
+  assert.ok(t.calls.some((c) => c.args[0] === 'push' && c.args.includes(`https://${'x-access-token'}@github.com/me/other.git`)));
+});
+
+test('a repo that is not on the allowlist is refused before any token is minted, whatever it looks like', async () => {
+  for (const repo of ['me/app2', 'evil/app', 'me/app/x', 'me', 'ME/APP ', '', '--body-file']) {
+    const t = setup();
+    assert.equal(await main(['issue-comment', '60', '--repo', repo, '--body-file', t.body('hi')], t.deps), 2, JSON.stringify(repo));
+    assert.deepEqual([t.askedRepos.length, t.calls.length], [0, 0], JSON.stringify(repo));
+  }
+  const t = setup();
+  assert.equal(await main(['issue-comment', '60', '--body-file', t.body('hi'), '--repo'], t.deps), 2, 'a flag with no value');
+  assert.equal(t.askedRepos.length, 0);
+});
+
+test('pr --reviewer: the PR is opened as before, then the reviewers are asked by number from the URL, as JSON on stdin', async () => {
+  const t = setup({ run: (f, a) => (f === '/bin/gh' && a[0] === 'pr' ? { stdout: 'https://github.com/me/bed/pull/42\n' } : undefined) });
+  const argv = ['pr', 'main', 'T', '--repo', 'me/bed', '--head', 'agent/x', '--body-file', t.body('b'), '--reviewer', 'owner-1', '--reviewer', 'Second'];
+  assert.equal(await main(argv, t.deps), 0, t.err.join(''));
+  const [create, ask] = ghCalls(t.calls) as [Call, Call];
+  assert.deepEqual(create.args, ['pr', 'create', '--repo', 'me/bed', '--base', 'main', '--head', 'agent/x', '--title=T', '--body-file', '-']);
+  assert.deepEqual(ask.args, ['api', '--method', 'POST', 'repos/me/bed/pulls/42/requested_reviewers', '--input', '-']);
+  assert.deepEqual(JSON.parse(ask.input!), { reviewers: ['owner-1', 'Second'] });
+  assert.deepEqual(t.asked, [{ contents: 'read', pull_requests: 'write' }]);
+  const none = setup();
+  assert.equal(await main(['pr', 'main', 'T', '--head', 'agent/x', '--body-file', none.body('b')], none.deps), 0);
+  assert.equal(ghCalls(none.calls).length, 1, 'no reviewer, no second call');
+});
+
+test('pr --reviewer is refused for anything that is not a plain login, and fails when the PR number cannot be read', async () => {
+  const bad = ['-x', 'a b', 'org/team', 'a'.repeat(40), '', 'x\ny', '--admin'];
+  for (const r of bad) {
+    const t = setup();
+    assert.equal(await main(['pr', 'main', 'T', '--head', 'agent/x', '--body-file', t.body('b'), `--reviewer=${r}`], t.deps), 2, JSON.stringify(r));
+    assert.equal(t.asked.length, 0);
+  }
+  const many = setup();
+  const eleven = Array.from({ length: 11 }, (_, i) => `--reviewer=u${i}`);
+  assert.equal(await main(['pr', 'main', 'T', '--head', 'agent/x', '--body-file', many.body('b'), ...eleven], many.deps), 2);
+  const t = setup(); // the default fake prints "ok /bin/gh", no URL
+  assert.equal(await main(['pr', 'main', 'T', '--head', 'agent/x', '--body-file', t.body('b'), '--reviewer', 'owner'], t.deps), 1);
+  assert.match(t.err.join(''), /number could not be read/);
+  assert.equal(ghCalls(t.calls).length, 1);
+});
+
+test('pr-close closes only an open PR this App opened from a branch of this repo under the prefix', async () => {
+  const ok = setup({ run: answers(facts({ headRepo: 'me/bed' })) });
+  assert.equal(await main(['pr-close', '7', '--repo', 'me/bed'], ok.deps), 0, ok.err.join(''));
+  const [read, close] = ghCalls(ok.calls) as [Call, Call];
+  assert.deepEqual(read.args.slice(0, 2), ['api', 'repos/me/bed/pulls/7']);
+  assert.deepEqual([close.args, JSON.parse(close.input!)], [['api', '--method', 'PATCH', 'repos/me/bed/pulls/7', '--input', '-'], { state: 'closed' }]);
+  assert.deepEqual(ok.asked, [{ pull_requests: 'write' }]);
+  const cases: [Parameters<typeof facts>[0], RegExp][] = [
+    [{ author: 'owner', type: 'User' }, /not opened by this App/],
+    [{ author: 'other-app[bot]' }, /not opened by this App/],
+    [{ author: 'crew-app', type: 'User' }, /not opened by this App/],
+    [{ head: 'feature/x' }, /must start with agent\//],
+    [{ head: 'agent/' }, /must start with agent\//],
+    [{ headRepo: 'fork/app' }, /not from a branch of me\/app/],
+    [{ headRepo: null }, /not from a branch/],
+    [{ state: 'closed' }, /not open/],
+  ];
+  for (const [over, re] of cases) {
+    const t = setup({ run: answers(facts(over)) });
+    assert.equal(await main(['pr-close', '7'], t.deps), 2, JSON.stringify(over));
+    assert.match(t.err.join(''), re);
+    assert.equal(ghCalls(t.calls).length, 1, 'read only, no close');
+    assert.deepEqual(t.revoked, [TOKEN]);
+  }
+});
+
+test('branch-delete: only under the prefix, never the default branch, and not while another author has an open PR from it', async () => {
+  const mine = JSON.stringify([{ author: 'crew-app[bot]', type: 'Bot' }]);
+  const ok = setup({ run: answers('', mine) });
+  assert.equal(await main(['branch-delete', 'agent/testbed-x-1', '--repo', 'me/bed'], ok.deps), 0, ok.err.join(''));
+  const [forkRead, head, base, del] = ghCalls(ok.calls) as [Call, Call, Call, Call];
+  assert.deepEqual(forkRead.args.slice(0, 2), ['api', 'repos/me/bed']);
+  assert.ok(head.args.includes('head=me:agent/testbed-x-1') && head.args.includes('state=open'));
+  assert.ok(base.args.includes('base=agent/testbed-x-1') && base.args.includes('state=open'));
+  assert.deepEqual(del.args, ['api', '--method', 'DELETE', 'repos/me/bed/git/refs/heads/agent/testbed-x-1']);
+  assert.deepEqual(ok.asked, [{ contents: 'write', pull_requests: 'read' }]);
+  const none = setup({ run: answers('', '[]') });
+  assert.equal(await main(['branch-delete', 'agent/y'], none.deps), 0);
+
+  const theirs = setup({ run: answers('', JSON.stringify([{ author: 'owner', type: 'User' }])) });
+  assert.equal(await main(['branch-delete', 'agent/y'], theirs.deps), 2);
+  assert.match(theirs.err.join(''), /head of an open PR that this App did not open/);
+  assert.equal(ghCalls(theirs.calls).length, 2, 'the fork read and the head list; no delete');
+  const mixed = setup({ run: answers('', JSON.stringify([{ author: 'crew-app[bot]', type: 'Bot' }, { author: 'owner', type: 'User' }])) });
+  assert.equal(await main(['branch-delete', 'agent/y'], mixed.deps), 2);
+
+  const trunk = setup({ defaultBranch: 'agent/trunk' });
+  assert.equal(await main(['branch-delete', 'agent/Trunk'], trunk.deps), 2);
+  assert.match(trunk.err.join(''), /default branch/);
+  assert.equal(ghCalls(trunk.calls).length, 0);
+  for (const name of ['main', 'release/1', 'agent/', 'agent/x:main', '+agent/x', 'agent/..', 'Claude/x']) {
+    const t = setup();
+    assert.equal(await main(['branch-delete', name], t.deps), 2, name);
+    assert.deepEqual([t.askedRepos.length, t.calls.length], [0, 0], name);
+  }
+});
+
+test('review posts a comment or a request for changes on a PR the App did not open, and nothing else', async () => {
+  for (const [event, github] of [['comment', 'COMMENT'], ['request-changes', 'REQUEST_CHANGES']] as const) {
+    const t = setup({ run: answers(facts({ author: 'owner', type: 'User', head: 'feature/x' })) });
+    assert.equal(await main(['review', '9', '--event', event, '--repo', 'me/bed', '--body-file', t.body('please fix')], t.deps), 0, t.err.join(''));
+    const post = ghCalls(t.calls).at(-1)!;
+    assert.deepEqual(post.args, ['api', '--method', 'POST', 'repos/me/bed/pulls/9/reviews', '--input', '-']);
+    assert.deepEqual(JSON.parse(post.input!), { event: github, body: 'please fix' });
+    assert.deepEqual(t.asked, [{ pull_requests: 'write' }]);
+  }
+});
+
+test('review never approves: any other event is refused before a token is minted, and a PR the App opened is refused', async () => {
+  for (const event of ['approve', 'APPROVE', 'Approved', 'COMMENT', 'comment ', 'request_changes', 'dismiss', '', '__proto__', 'constructor']) {
+    const t = setup();
+    assert.equal(await main(['review', '9', `--event=${event}`, '--body-file', t.body('x')], t.deps), 2, JSON.stringify(event));
+    assert.deepEqual([t.askedRepos.length, t.calls.length], [0, 0], JSON.stringify(event));
+  }
+  const own = setup({ run: answers(facts()) });
+  assert.equal(await main(['review', '9', '--event', 'comment', '--body-file', own.body('x')], own.deps), 2);
+  assert.match(own.err.join(''), /own PRs/);
+  assert.equal(ghCalls(own.calls).length, 1);
+});
+
+test('the new commands take only their own flags', async () => {
+  const cases: string[][] = [
+    ['pr-close', '7', '--bundle', 'b'],
+    ['pr-close'],
+    ['branch-delete', 'agent/x', '--body-file', 'b'],
+    ['review', '9', '--body-file', '{body}'],
+    ['review', '9', '--event', 'comment'],
+    ['review', '9', '--event', 'comment', '--body-file', '{body}', '--reviewer', 'x'],
+    ['issue-comment', '9', '--body-file', '{body}', '--reviewer', 'x'],
+    ['push', 'agent/x', '--bundle', 'b', '--event', 'comment'],
+  ];
+  for (const argv of cases) {
+    const t = setup();
+    const b = t.body('x');
+    assert.equal(await main(argv.map((a) => a.replace('{body}', b)), t.deps), 2, argv.join(' '));
+    assert.match(t.err.join(''), /usage/);
+    assert.deepEqual([t.askedRepos.length, t.calls.length], [0, 0]);
+  }
+});
+
+test('branch-delete also looks at PRs that use the branch as their base: deleting it would close them', async () => {
+  const human = JSON.stringify([{ author: 'owner', type: 'User' }]);
+  const app = JSON.stringify([{ author: 'crew-app[bot]', type: 'Bot' }]);
+  const stacked = setup({ run: answers('', { head: '[]', base: human }) });
+  assert.equal(await main(['branch-delete', 'agent/feature'], stacked.deps), 2);
+  assert.match(stacked.err.join(''), /base of an open PR that this App did not open/);
+  assert.ok(!ghCalls(stacked.calls).some((c) => c.args.includes('DELETE')));
+  const own = setup({ run: answers('', { head: '[]', base: app }) });
+  assert.equal(await main(['branch-delete', 'agent/feature'], own.deps), 0, 'the App\'s own PR on top does not block it');
+});
+
+test('branch-delete refuses in a fork, in a repo that has forks, or when GitHub does not say, because a PR in another repo could use the branch', async () => {
+  for (const about of ['{"fork":true,"forks":0}', '{"fork":false,"forks":2}', '{"fork":false}', '{"fork":null,"forks":0}', '{"forks":0}', '{"fork":false,"forks":"0"}']) {
+    const t = setup({ run: answers('', '[]', about) });
+    assert.equal(await main(['branch-delete', 'agent/feature'], t.deps), 2, about);
+    assert.match(t.err.join(''), /fork/);
+    assert.ok(!ghCalls(t.calls).some((c) => c.args.includes('DELETE')));
+  }
+});
+
+test('branch-delete reads every page of both lists: a foreign PR that comes only after 150 of the App\'s is still found, and a list longer than the cap is refused as cut short', async () => {
+  const app = { author: 'crew-app[bot]', type: 'Bot' };
+  const lots = (n: number, extra: unknown[] = []): string => JSON.stringify([...Array.from({ length: n }, () => app), ...extra]);
+  for (const side of ['head', 'base'] as const) {
+    const lists = (json: string) => (side === 'head' ? { head: json, base: '[]' } : { head: '[]', base: json });
+    const late = setup({ run: answers('', lists(lots(150, [{ author: 'owner', type: 'User' }]))) });
+    assert.equal(await main(['branch-delete', 'agent/feature'], late.deps), 2, side);
+    assert.match(late.err.join(''), new RegExp(`${side} of an open PR that this App did not open`));
+    const capped = setup({ run: answers('', lists(lots(501))) });
+    assert.equal(await main(['branch-delete', 'agent/feature'], capped.deps), 2, side);
+    assert.match(capped.err.join(''), /cut short/);
+    const fine = setup({ run: answers('', lists(lots(500))) });
+    assert.equal(await main(['branch-delete', 'agent/feature'], fine.deps), 0, fine.err.join(''));
+    assert.ok(ghCalls(fine.calls).filter((c) => c.args.includes('GET')).every((c) => c.args.includes('--paginate')), 'both lists are paginated');
+  }
 });

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 
 /** One agent and the repos where its PRs count as the owner's. The login is `slug`, `app/slug` or `slug[bot]`; each repo is owned by `who.login`. */
 export type AgentRule = { login: string; repos: string[] };
@@ -42,10 +42,25 @@ export type Settings = {
   agent: {
     /** The App's KEY=VALUE config file, kept outside the repo and outside the agent sandbox. */
     appConfig: string;
-    /** The one repo ("owner/name") an agent token is scoped to. */
+    /** The default repo ("owner/name") an agent token is scoped to when a call names none. */
     repo: string;
+    /** Every repo agent-git may act on, each owned by `who.login`. Always holds `repo`, first. A call for any other is refused before a token is minted. */
+    repos: string[];
     /** Agents push only to branches under this prefix (default `agent/`). Never `claude/`: owner sessions use it. */
     branchPrefix: string;
+  } | null;
+  /**
+   * The two test-bed repos the test-bed script raises cases in (RFC 5.4 checks against real GitHub), or `null`.
+   * `mine` is one where `who.agents` lists the App, so its PRs count as the owner's; `theirs` is one where it does not.
+   * Both are in `agent.repos` and `watch.repos`.
+   */
+  testbed: {
+    mine: string;
+    theirs: string;
+    /** The App's login as `who.agents` lists it, when you have more than one entry. `mine` is checked against that entry, and its name is the one the expected lines show. `null` means any entry that lists the repo. */
+    app: string | null;
+    /** The installed agent-git launcher the script calls, or `null` for the default install folder. */
+    launcher: string | null;
   } | null;
 };
 
@@ -66,9 +81,59 @@ const AGENT = /^(app\/)?[\w.-]+(\[bot\])?$/;
 /** Expands a leading `~` and makes the path absolute. */
 const expand = (path: string): string => resolve(path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path);
 
+const agentKey = (login: string): string => login.toLowerCase().replace(/^app\//, '').replace(/\[bot\]$/, '');
+const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/** `agent.repo` first, then `agent.repos` without repeats. Each extra repo must be "owner/name" and owned by the owner. */
+function agentRepoList(agent: Partial<NonNullable<Settings['agent']>> | null, owner: string, errors: string[]): string[] {
+  if (agent === null || !isName(agent.repo)) return [];
+  const extra: unknown = agent.repos ?? [];
+  if (!Array.isArray(extra) || extra.some((r) => !isName(r))) {
+    errors.push('agent.repos: list of "owner/repo"');
+    return [agent.repo];
+  }
+  const list = [agent.repo];
+  const installOwner = agent.repo.split('/')[0] ?? '';
+  for (const r of extra as string[]) {
+    if (owner && !sameName(r.split('/')[0] ?? '', owner)) errors.push(`agent.repos: ${r} is not owned by who.login`);
+    // One installation covers one account, and a token is asked for by repo name inside it: the whole list shares agent.repo's owner.
+    else if (!sameName(r.split('/')[0] ?? '', installOwner)) errors.push(`agent.repos: ${r} is not owned by ${installOwner}, the owner of agent.repo (one App installation covers one account)`);
+    else if (!list.some((l) => sameName(l, r))) list.push(r);
+  }
+  return list;
+}
+
+/** The test-bed section: both repos named, allowed for the agent, watched, and one counted as the owner's and one not. */
+function testbedOf(raw: Partial<NonNullable<Settings['testbed']>> | null, agentRepos: string[], watched: unknown, agents: AgentRule[], errors: string[]): Settings['testbed'] {
+  if (raw === null) return null;
+  if (typeof raw !== 'object' || !isName(raw.mine) || !isName(raw.theirs)) {
+    errors.push('testbed: { "mine": "owner/repo", "theirs": "owner/repo" } or left out');
+    return null;
+  }
+  const { mine, theirs } = raw;
+  const watching = Array.isArray(watched) ? (watched as string[]) : [];
+  const app = raw.app ?? null;
+  if (app !== null && !(typeof app === 'string' && AGENT.test(app) && agents.some((a) => typeof a?.login === 'string' && agentKey(a.login) === agentKey(app)))) {
+    errors.push('testbed.app: a login that who.agents lists');
+    return null;
+  }
+  /** Whether the entry for the App (the named one, else any entry) lists the repo. */
+  const listing = (repo: string): boolean => agents.some((a) => (app === null || (typeof a.login === 'string' && agentKey(a.login) === agentKey(app))) && Array.isArray(a.repos) && a.repos.some((r) => sameName(r, repo)));
+  if (sameName(mine, theirs)) errors.push('testbed: mine and theirs must be two different repos');
+  for (const [role, repo] of [['mine', mine], ['theirs', theirs]] as const) {
+    if (!agentRepos.some((r) => sameName(r, repo))) errors.push(`testbed.${role}: ${repo} must be in agent.repos`);
+    if (!watching.some((r) => sameName(r, repo))) errors.push(`testbed.${role}: ${repo} must be in watch.repos`);
+  }
+  if (!listing(mine)) errors.push(`testbed.mine: must be a repo where who.agents lists the App${app === null ? '' : ` (${app})`}, so its PRs count as the owner's`);
+  if (listing(theirs)) errors.push('testbed.theirs: must be a repo where who.agents does not list the App (the `testbed.app` entry, when one is named), so its PRs stay someone else\'s');
+  const launcher = raw.launcher ?? null;
+  if (launcher !== null && !(typeof launcher === 'string' && (isAbsolute(launcher) || launcher.startsWith('~/')))) errors.push('testbed.launcher: an absolute path, or "~/..."');
+  return { mine, theirs, app, launcher: typeof launcher === 'string' ? expand(launcher) : null };
+}
+
 export function parseSettings(raw: unknown): Settings {
   const errors: string[] = [];
-  const s = raw as (Omit<Partial<Settings>, 'alerts' | 'schedule' | 'baseline' | 'agent'> & { alerts?: Partial<Settings['alerts']>; schedule?: Partial<Settings['schedule']>; baseline?: Partial<Settings['baseline']>; agent?: Partial<NonNullable<Settings['agent']>> | null }) | null;
+  const s = raw as (Omit<Partial<Settings>, 'alerts' | 'schedule' | 'baseline' | 'agent' | 'testbed'> & { alerts?: Partial<Settings['alerts']>; schedule?: Partial<Settings['schedule']>; baseline?: Partial<Settings['baseline']>; agent?: Partial<NonNullable<Settings['agent']>> | null; testbed?: Partial<NonNullable<Settings['testbed']>> | null }) | null;
   if (!s || typeof s !== 'object') throw new Error('settings: not an object');
 
   if (typeof s.who?.login !== 'string' || !s.who.login) errors.push('who.login: required');
@@ -130,8 +195,12 @@ export function parseSettings(raw: unknown): Settings {
     errors.push('agent.branchPrefix: "claude/" is where the owner\'s own sessions branch; choose another, such as "agent/"');
   }
 
+  const agentRepos = agentRepoList(agent, typeof s.who?.login === 'string' ? s.who.login : '', errors);
+  const testbed = testbedOf(s.testbed ?? null, agentRepos, repos, agents as AgentRule[], errors);
+  if (agent === null && s.testbed) errors.push('testbed: needs the "agent" section');
+
   if (errors.length) throw new Error(`settings:\n  ${errors.join('\n  ')}`);
-  return { who: { login: s.who!.login, teams, agents }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat }, schedule: { tickSeconds }, baseline: { windowDays }, agent: agent === null ? null : { appConfig: expand(agent.appConfig as string), repo: agent.repo as string, branchPrefix: agent.branchPrefix ?? 'agent/' } };
+  return { who: { login: s.who!.login, teams, agents }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat }, schedule: { tickSeconds }, baseline: { windowDays }, agent: agent === null ? null : { appConfig: expand(agent.appConfig as string), repo: agent.repo as string, repos: agentRepos, branchPrefix: agent.branchPrefix ?? 'agent/' }, testbed };
 }
 
 export function loadSettings(path = defaultPath()): Settings {
