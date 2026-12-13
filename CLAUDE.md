@@ -28,5 +28,5 @@ One home for a whole ecosystem of agent work: the crew of agents, skills, workfl
 - `npm run setup`: questionnaire that writes the settings file and offers to install the schedule (default no)
 - `npm run poll`: one poll of the watched repos (`npm run poll -- --settings <file> --state <folder>`)
 - `npm run notify`: alert what is new since the last run and redraw `desk.md` (same options)
-- agent-git (the agents' only route to GitHub, as the App): install it from a separate clone kept outside every agent-writable folder, with an absolute node and `src/app/install-cli.ts`, never through npm; approve only the installed launcher it prints (see README)
+- agent-git (the agents' only route to GitHub, as the App): install it with an absolute node and `src/app/install-cli.ts --sha <commit> --repo <owner/name>` from a separate clone kept outside every agent-writable folder, never through npm; approve only the installed launcher it prints (see README)
 - `npm run tick`: one scheduled tick (poll if due, then notify); `npm run schedule -- print|install|uninstall` manages its launchd job

@@ -2,102 +2,154 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fold, inside, install, launcher, pickNode, SOURCES } from './install.ts';
+import { fold, inside, install, type InstallOptions, launcher, pickNode, SOURCES } from './install.ts';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 const NO_TMP = '/nonexistent-tmp';
 const tmp = (): string => realpathSync(mkdtempSync(join(tmpdir(), 'install-test-')));
-const gitIn = (cwd: string, ...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8', env: { PATH: '/usr/bin:/bin:/opt/homebrew/bin', HOME: cwd, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
+const run = (cwd: string, args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8', env: { PATH: '/usr/bin:/bin:/opt/homebrew/bin', HOME: cwd, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
 
-/** A throwaway checkout that holds the real sources, committed. */
-function checkout(): string {
-  const root = join(tmp(), 'checkout');
+/** A throwaway "GitHub": a bare repo holding the real sources in one commit, reached by a file:// URL. */
+function remote() {
+  const base = tmp();
+  const work = join(base, 'work');
   for (const f of SOURCES) {
-    mkdirSync(dirname(join(root, f)), { recursive: true });
-    copyFileSync(join(repoRoot, f), join(root, f));
+    mkdirSync(dirname(join(work, f)), { recursive: true });
+    copyFileSync(join(repoRoot, f), join(work, f));
   }
-  gitIn(root, 'init', '-q', '-b', 'main');
-  gitIn(root, 'add', '-A');
-  gitIn(root, 'commit', '-q', '-m', 'sources');
-  return root;
+  run(work, ['init', '-q', '-b', 'main']);
+  run(work, ['add', '-A']);
+  run(work, ['commit', '-q', '-m', 'sources']);
+  const bare = join(base, 'remote.git');
+  run(base, ['clone', '-q', '--bare', work, bare]);
+  return { work, bare, url: `file://${bare}`, sha: run(work, ['rev-parse', 'HEAD']).stdout.trim() };
 }
 
-test('install copies the committed sources outside the checkout, prints their hashes, and locks them', () => {
-  const root = checkout();
-  const dir = join(tmp(), 'agent-git');
-  const done = install(root, dir, '/opt/node/bin/node', '/h/x', [], NO_TMP);
-  assert.equal(done.launcher, join(dir, 'agent-git'));
-  assert.match(done.head, /^[0-9a-f]{40}$/);
+/** Options for a clean install into a fresh folder, from a throwaway remote, with the installer's own checkout somewhere safe. */
+function opts(r = remote(), over: Partial<InstallOptions> = {}): InstallOptions {
+  return { installerRoot: tmp(), sha: r.sha, repo: 'me/vig', cloneUrl: r.url, dir: join(tmp(), 'agent-git'), node: '/opt/node/bin/node', home: '/h/x', tmp: NO_TMP, ...over };
+}
+
+test('install reads the named commit from a fresh clone, prints its hashes, and locks the files', () => {
+  const r = remote();
+  const o = opts(r, { workRoot: tmp() });
+  const done = install(o);
+  assert.equal(done.launcher, join(o.dir, 'agent-git'));
+  assert.equal(done.head, r.sha);
   assert.deepEqual(done.files.map((f) => f.file), [...SOURCES]);
-  for (const f of SOURCES) assert.equal(readFileSync(join(dir, f), 'utf8'), readFileSync(join(root, f), 'utf8'), f);
+  for (const f of SOURCES) {
+    assert.equal(readFileSync(join(o.dir, f), 'utf8'), readFileSync(join(r.work, f), 'utf8'), f);
+    assert.equal(done.files.find((x) => x.file === f)!.sha256, createHash('sha256').update(readFileSync(join(r.work, f))).digest('hex'));
+  }
   assert.equal(statSync(done.launcher).mode & 0o777, 0o555);
-  assert.equal(statSync(join(dir, 'src/app/agent-git.ts')).mode & 0o222, 0, 'installed sources are read-only');
-  assert.equal(statSync(join(dir, 'src/app')).mode & 0o222, 0, 'and so are their folders');
-  install(root, dir, '/opt/node/bin/node', '/h/x', [], NO_TMP);
+  assert.equal(statSync(join(o.dir, 'src/app/agent-git.ts')).mode & 0o222, 0, 'installed sources are read-only');
+  assert.deepEqual(readdirSync(o.workRoot!), [], 'the temporary clone is gone');
+  install(o);
   assert.ok(existsSync(done.launcher), 'installing again replaces it');
 });
 
-test('install refuses uncommitted changes to what it installs, and installs the commit, not the working tree', () => {
-  const root = checkout();
-  for (const change of [(f: string) => writeFileSync(f, 'tampered\n'), (f: string) => writeFileSync(join(dirname(f), 'extra.ts'), 'x\n')]) {
-    change(join(root, 'src/app/agent-git.ts'));
-    assert.throws(() => install(root, join(tmp(), 'a'), '/n', '/h', [], NO_TMP), /not committed/);
-    gitIn(root, 'checkout', '-q', '--', '.');
-    gitIn(root, 'clean', '-fdq');
-  }
-  assert.ok(install(root, join(tmp(), 'a'), '/n', '/h', [], NO_TMP).launcher);
+test('install takes the commit it was told to, not the tip, and nothing from the checkout it runs from', () => {
+  const r = remote();
+  const first = readFileSync(join(r.work, 'src/app/token.ts'), 'utf8');
+  writeFileSync(join(r.work, 'src/app/token.ts'), `${first}// later\n`);
+  run(r.work, ['commit', '-q', '-am', 'later']);
+  run(r.work, ['push', '-q', r.bare, 'HEAD:main']);
+  const installerRoot = join(tmp(), 'installer-checkout');
+  mkdirSync(join(installerRoot, 'src/app'), { recursive: true });
+  writeFileSync(join(installerRoot, 'src/app/token.ts'), 'tampered\n');
+  const o = opts(r, { installerRoot });
+  install(o);
+  assert.equal(readFileSync(join(o.dir, 'src/app/token.ts'), 'utf8'), `${first}// later\n`.replace('// later\n', ''), 'the named commit');
 });
 
-test('install refuses a folder inside or around the checkout, under $TMPDIR, under a listed writable folder, in a git work tree, or relative', () => {
-  const root = checkout();
+test('a replace ref in the source repo does not change what is installed', () => {
+  const r = remote();
+  const original = readFileSync(join(r.work, 'src/app/token.ts'), 'utf8');
+  const blob = run(r.work, ['rev-parse', 'HEAD:src/app/token.ts']).stdout.trim();
+  writeFileSync(join(r.work, 'evil.txt'), 'evil\n');
+  const evil = run(r.work, ['hash-object', '-w', 'evil.txt']).stdout.trim();
+  run(r.work, ['replace', blob, evil]);
+  run(r.work, ['push', '-q', r.bare, 'refs/replace/*:refs/replace/*']);
+  assert.equal(run(r.bare, ['show', `HEAD:src/app/token.ts`]).stdout, 'evil\n', 'control: git follows it by default');
+  const o = opts(r);
+  install(o);
+  assert.equal(readFileSync(join(o.dir, 'src/app/token.ts'), 'utf8'), original);
+});
+
+test('install refuses a bad sha, a commit that is not in the repo, a repo that does not verify, and a bad repo name, and still removes its temp folder', () => {
+  const r = remote();
+  const t = tmp();
+  for (const sha of ['main', 'ABC', r.sha.slice(0, 12), '0'.repeat(40)]) assert.throws(() => install({ ...opts(r, { workRoot: t }), sha }), /sha|could not get commit/, sha);
+  assert.throws(() => install({ ...opts(r, { workRoot: t }), cloneUrl: undefined as unknown as string, repo: 'no-owner' }), /owner\/name/);
+  // A damaged object makes the clone fail, so nothing is installed from it.
+  const loose = readdirSync(join(r.bare, 'objects')).filter((d) => d.length === 2).flatMap((d) => readdirSync(join(r.bare, 'objects', d)).map((f) => join(r.bare, 'objects', d, f)))[0]!;
+  rmSync(loose);
+  writeFileSync(loose, 'garbage');
+  const o = opts(r, { workRoot: t });
+  assert.throws(() => install(o), /could not get commit/);
+  assert.equal(existsSync(join(o.dir, 'agent-git')), false);
+  assert.deepEqual(readdirSync(t), [], 'the temporary clone is removed when it fails too');
+});
+
+test('install refuses an installer checkout under $TMPDIR or a folder the agent can write, and a target inside or around it, under $TMPDIR, under a listed folder, in a git work tree, or relative', () => {
+  const r = remote();
+  const root = join(tmp(), 'installer');
+  mkdirSync(root);
   const other = tmp();
+  assert.throws(() => install(opts(r, { installerRoot: root, tmp: dirname(root) })), /separate clone/);
+  assert.throws(() => install(opts(r, { installerRoot: root, writable: [dirname(dirname(root))] })), /separate clone/);
   const writable = join(other, 'sandbox-writes');
   mkdirSync(writable);
   const work = join(other, 'repo');
   mkdirSync(work);
-  gitIn(work, 'init', '-q');
-  const cases: [string, string[], string][] = [
-    [join(root, 'installed'), [], NO_TMP],
-    [join(root, 'src'), [], NO_TMP],
-    [dirname(root), [], NO_TMP],
-    [join(other, 'x'), [], other],
-    [join(writable, 'deeper', 'agent-git'), [writable], NO_TMP],
-    [join(work, 'agent-git'), [], NO_TMP],
-    ['relative/dir', [], NO_TMP],
+  run(work, ['init', '-q']);
+  const cases: [string, Partial<InstallOptions>][] = [
+    [join(root, 'installed'), {}],
+    [dirname(root), {}],
+    [join(other, 'x'), { tmp: other }],
+    [join(writable, 'deeper', 'agent-git'), { writable: [writable] }],
+    [join(work, 'agent-git'), {}],
+    ['relative/dir', {}],
   ];
-  for (const [dir, list, t] of cases) assert.throws(() => install(root, dir, '/n', '/h', list, t), /outside|absolute|git work tree/, dir);
-  assert.ok(install(root, join(other, '..x', 'agent-git'), '/n', '/h', [], NO_TMP).launcher, 'a folder named ..x is not outside by its name');
+  for (const [dir, over] of cases) assert.throws(() => install(opts(r, { installerRoot: root, dir, ...over })), /outside|absolute|git work tree/, dir);
+  assert.ok(install(opts(r, { installerRoot: root, dir: join(other, '..x', 'agent-git') })).launcher, 'a folder named ..x is not outside by its name');
 });
 
 test('inside compares whole path segments', () => {
   assert.deepEqual([inside('/a/b', '/a/b'), inside('/a/b', '/a/b/c'), inside('/a/b', '/a/bc'), inside('/a/b', '/a'), inside('/a/b', '/a/b/..x')], [true, true, false, false, true]);
 });
 
+test('on macOS a different case or Unicode form is the same folder; elsewhere it is not', () => {
+  assert.equal(fold('/Vol/Me/Café', 'darwin'), fold('/vol/me/café', 'darwin'));
+  assert.notEqual(fold('/Vol/Me', 'linux'), fold('/vol/me', 'linux'));
+  assert.equal(inside('/Work/Sandbox', '/work/sandbox/agent-git', 'darwin'), true);
+  assert.equal(inside('/Work/Sandbox', '/work/sandbox/agent-git', 'linux'), false);
+});
+
 test('the launcher ignores SHELLOPTS, PS4 and BASH_ENV from the caller: nothing of theirs runs before the environment is cleared', () => {
-  const root = checkout();
-  const dir = join(tmp(), 'agent-git');
   const marker = join(tmp(), 'ran');
   const hook = join(tmp(), 'bash-env.sh');
   writeFileSync(hook, `touch ${marker}\n`);
-  const { launcher: path } = install(root, dir, '/usr/bin/true', '/h/x', [], NO_TMP);
+  const { launcher: path } = install(opts(remote(), { node: '/usr/bin/true' }));
   const r = spawnSync(path, ['push'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', SHELLOPTS: 'xtrace', PS4: `$(touch ${marker})`, BASH_ENV: hook, ENV: hook } });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(existsSync(marker), false);
   assert.match(readFileSync(path, 'utf8'), /^#!\/bin\/sh -p\n/);
 });
 
-test('the launcher clears the environment for node, and says so when the pinned node has gone', () => {
-  const dir = '/d';
-  assert.match(launcher(dir, '/opt/node/bin/node', '/h/x'), /exec \/usr\/bin\/env -i PATH=\/usr\/bin:\/bin HOME='\/h\/x' '\/opt\/node\/bin\/node' '\/d\/src\/app\/cli.ts' "\$@"/);
-  const root = checkout();
-  const { launcher: path } = install(root, join(tmp(), 'agent-git'), '/nonexistent/node', '/h/x', [], NO_TMP);
+test('the launcher clears the environment for node, and when node has gone it names the documented install command, not npm', () => {
+  assert.match(launcher('/d', '/opt/node/bin/node', '/h/x', '/c'), /exec \/usr\/bin\/env -i PATH=\/usr\/bin:\/bin HOME='\/h\/x' '\/opt\/node\/bin\/node' '\/d\/src\/app\/cli.ts' "\$@"/);
+  const installerRoot = join(tmp(), 'my-clone');
+  mkdirSync(installerRoot);
+  const { launcher: path } = install(opts(remote(), { installerRoot, node: '/nonexistent/node' }));
   const r = spawnSync(path, [], { encoding: 'utf8', env: {} });
   assert.deepEqual([r.status, r.stdout], [1, '']);
-  assert.match(r.stderr, /node is missing; run npm run agent-git:install again/);
+  assert.match(r.stderr, new RegExp(`<absolute node> ${installerRoot}/src/app/install-cli\\.ts --sha <40-hex commit> --repo <owner/name> --writable`));
+  assert.doesNotMatch(r.stderr, /npm run/);
 });
 
 test('pickNode takes the first stable path that is there and new enough, else null', () => {
@@ -105,35 +157,4 @@ test('pickNode takes the first stable path that is there and new enough, else nu
   const ver: Record<string, number> = { '/b/node': 22, '/c/node': 25 };
   assert.equal(pickNode(['/a/node', '/b/node', '/c/node'], (p) => has.has(p), (p) => ver[p]!), '/c/node');
   assert.equal(pickNode(['/a/node', '/b/node'], (p) => has.has(p), (p) => ver[p]!), null);
-});
-
-test('install refuses to run from a checkout under $TMPDIR or a folder the agent can write: the clone must be kept outside them', () => {
-  const root = checkout();
-  const dir = join(tmp(), 'agent-git');
-  assert.throws(() => install(root, dir, '/n', '/h', [], dirname(root)), /separate clone/);
-  assert.throws(() => install(root, dir, '/n', '/h', [dirname(dirname(root))], NO_TMP), /separate clone/);
-  assert.ok(install(root, dir, '/n', '/h', [join(dirname(root), 'elsewhere')], NO_TMP).launcher);
-});
-
-test('a replace ref in the checkout does not change what is installed', () => {
-  const root = checkout();
-  const file = 'src/app/agent-git.ts';
-  const original = readFileSync(join(root, file), 'utf8');
-  const blob = gitIn(root, 'rev-parse', `HEAD:${file}`).stdout.trim();
-  writeFileSync(join(root, 'evil.txt'), 'evil\n');
-  const evil = gitIn(root, 'hash-object', '-w', 'evil.txt').stdout.trim();
-  rmSync(join(root, 'evil.txt'));
-  assert.equal(gitIn(root, 'replace', blob, evil).status, 0);
-  assert.equal(gitIn(root, 'show', `HEAD:${file}`).stdout, 'evil\n', 'control: git does follow the replace ref');
-  const dir = join(tmp(), 'agent-git');
-  const done = install(root, dir, '/n', '/h', [], NO_TMP);
-  assert.equal(readFileSync(join(dir, file), 'utf8'), original);
-  assert.equal(done.files[0]!.sha256, createHash('sha256').update(original).digest('hex'));
-});
-
-test('on macOS a different case or Unicode form is the same folder; elsewhere it is not', () => {
-  assert.equal(fold('/Vol/Me/Caf\u00e9', 'darwin'), fold('/vol/me/cafe\u0301', 'darwin'));
-  assert.notEqual(fold('/Vol/Me', 'linux'), fold('/vol/me', 'linux'));
-  assert.equal(inside('/Work/Sandbox', '/work/sandbox/agent-git', 'darwin'), true);
-  assert.equal(inside('/Work/Sandbox', '/work/sandbox/agent-git', 'linux'), false);
 });

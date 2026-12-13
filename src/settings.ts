@@ -44,7 +44,7 @@ export type Settings = {
     appConfig: string;
     /** The one repo ("owner/name") an agent token is scoped to. */
     repo: string;
-    /** Agents push only to branches under this prefix, such as `claude/`. */
+    /** Agents push only to branches under this prefix (default `agent/`). Never `claude/`: owner sessions use it. */
     branchPrefix: string;
   } | null;
 };
@@ -125,11 +125,13 @@ export function parseSettings(raw: unknown): Settings {
   if (agent !== null && (typeof agent !== 'object' || typeof agent.appConfig !== 'string' || !agent.appConfig || !isName(agent.repo))) {
     errors.push('agent: { "appConfig": "<path to the App config file>", "repo": "owner/name" } or left out');
   } else if (agent !== null && agent.branchPrefix !== undefined && !(typeof agent.branchPrefix === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*\/$/.test(agent.branchPrefix))) {
-    errors.push('agent.branchPrefix: a folder-like prefix such as "claude/"');
+    errors.push('agent.branchPrefix: a folder-like prefix such as "agent/"');
+  } else if (agent !== null && agent.branchPrefix?.toLowerCase() === 'claude/') {
+    errors.push('agent.branchPrefix: "claude/" is where the owner\'s own sessions branch; choose another, such as "agent/"');
   }
 
   if (errors.length) throw new Error(`settings:\n  ${errors.join('\n  ')}`);
-  return { who: { login: s.who!.login, teams, agents }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat }, schedule: { tickSeconds }, baseline: { windowDays }, agent: agent === null ? null : { appConfig: expand(agent.appConfig as string), repo: agent.repo as string, branchPrefix: agent.branchPrefix ?? 'claude/' } };
+  return { who: { login: s.who!.login, teams, agents }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat }, schedule: { tickSeconds }, baseline: { windowDays }, agent: agent === null ? null : { appConfig: expand(agent.appConfig as string), repo: agent.repo as string, branchPrefix: agent.branchPrefix ?? 'agent/' } };
 }
 
 export function loadSettings(path = defaultPath()): Settings {

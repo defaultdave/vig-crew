@@ -17,7 +17,7 @@ test('settings come from the fixed path: VIG_CREW_SETTINGS and HOME cannot repoi
     const asked: string[] = [];
     const cfg = loadAgentConfig((p) => (asked.push(p), settings('me/app')), '/install');
     assert.deepEqual(asked, [fixedPath()]);
-    assert.deepEqual(cfg, { repo: 'me/app', appConfig: '/c/app.conf', outbox: '/s/agent-outbox', runRoot: '/install/run', branchPrefix: 'claude/' });
+    assert.deepEqual(cfg, { repo: 'me/app', appConfig: '/c/app.conf', outbox: '/s/agent-outbox', runRoot: '/install/run', branchPrefix: 'agent/' });
   } finally {
     for (const [k, v] of [['VIG_CREW_SETTINGS', saved.s], ['HOME', saved.h]] as const) {
       if (v === undefined) delete process.env[k];

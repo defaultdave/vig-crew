@@ -37,7 +37,7 @@ export type Deps = {
   repo: string;
   /** The one folder bodies and bundles may be read from. */
   outbox: string;
-  /** Agents push, and open PRs from, only branches that start with this, such as `claude/`. */
+  /** Agents push, and open PRs from, only branches that start with this, such as `agent/`. */
   branchPrefix: string;
   /** Where the per-call folder is made: a fixed folder, not `$TMPDIR`. It holds no secret. */
   runRoot: string;

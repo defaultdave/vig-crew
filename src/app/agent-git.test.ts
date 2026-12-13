@@ -35,7 +35,7 @@ function setup(over: { run?: Override; token?: (p: Permissions) => Promise<strin
     gh: '/bin/gh',
     repo: 'me/app',
     outbox,
-    branchPrefix: 'claude/',
+    branchPrefix: 'agent/',
     runRoot: join(root, 'run'),
     home: '/h/x',
     token: over.token ?? (async (p) => (asked.push(p), TOKEN)),
@@ -71,16 +71,16 @@ const writers = (calls: Call[]) => calls.filter((c) => c.file === '/bin/gh' || [
 
 test('push: the bundle is copied into the run folder, verified, one branch fetched into a fresh bare repo, then pushed by commit id to the pinned URL', async () => {
   const t = setup();
-  assert.equal(await main(['push', 'claude/app-identity', '--bundle', t.bundle()], t.deps), 0);
+  assert.equal(await main(['push', 'agent/app-identity', '--bundle', t.bundle()], t.deps), 0);
   const [init, verify, fetch, push] = writers(t.calls) as [Call, Call, Call, Call];
   assert.deepEqual([init.args[0], verify.args.slice(0, 2), fetch.args[0]], ['init', ['bundle', 'verify'], 'fetch']);
   const copy = join(init.dir, 'in.bundle');
   assert.deepEqual(verify.args, ['bundle', 'verify', copy]);
-  assert.deepEqual(fetch.args, ['fetch', '--quiet', '--no-tags', '--', copy, 'refs/heads/claude/app-identity:refs/heads/claude/app-identity']);
+  assert.deepEqual(fetch.args, ['fetch', '--quiet', '--no-tags', '--', copy, 'refs/heads/agent/app-identity:refs/heads/agent/app-identity']);
   const keys = (c: Call): string[] => Object.entries(c.env).filter(([k]) => k.startsWith('GIT_CONFIG_KEY_')).map(([, v]) => v);
   assert.ok(keys(fetch).includes('transfer.fsckObjects') && keys(fetch).includes('protocol.file.allow'));
   assert.ok(!keys(push).includes('protocol.file.allow') && !keys(verify).includes('protocol.file.allow'), 'local files are allowed for the fetch only');
-  assert.deepEqual([push.file, push.args], ['/bin/git', ['push', '--no-verify', '--porcelain', `https://${'x-access-token'}@github.com/me/app.git`, `${SHA}:refs/heads/claude/app-identity`]]);
+  assert.deepEqual([push.file, push.args], ['/bin/git', ['push', '--no-verify', '--porcelain', `https://${'x-access-token'}@github.com/me/app.git`, `${SHA}:refs/heads/agent/app-identity`]]);
   assert.ok(!push.args.some((a) => /^(-f|--force|--mirror|--delete)/.test(a) || a.startsWith('+')));
   assert.equal(push.cwd, join(push.dir, 'push.git'), 'runs in the bare repo');
   assert.equal(push.env.GIT_ASKPASS, join(push.dir, 'askpass.sh'));
@@ -92,7 +92,7 @@ test('push: the bundle is copied into the run folder, verified, one branch fetch
 });
 
 test('push goes only to branches under the agent prefix, and never to the default branch, whatever it is called; the token is still revoked', async () => {
-  for (const branch of ['release/1.0', 'gh-pages', 'someone-elses-pr', 'claude', 'claude/', 'Claude/x']) {
+  for (const branch of ['release/1.0', 'gh-pages', 'someone-elses-pr', 'claude', 'agent/', 'Claude/x']) {
     const t = setup();
     assert.equal(await main(['push', branch, '--bundle', t.bundle()], t.deps), 2, branch);
     assert.deepEqual([t.asked.length, writers(t.calls).length], [0, 0], branch);
@@ -100,8 +100,8 @@ test('push goes only to branches under the agent prefix, and never to the defaul
 });
 
 test('a branch that is the default branch is refused even under the prefix, and the token is revoked', async () => {
-  const t = setup({ defaultBranch: 'claude/Trunk' });
-  assert.equal(await main(['push', 'claude/trunk', '--bundle', t.bundle()], t.deps), 2);
+  const t = setup({ defaultBranch: 'agent/Trunk' });
+  assert.equal(await main(['push', 'agent/trunk', '--bundle', t.bundle()], t.deps), 2);
   assert.match(t.err.join(''), /default branch/);
   assert.equal(writers(t.calls).length, 0);
   assert.deepEqual(t.revoked, [TOKEN]);
@@ -109,8 +109,8 @@ test('a branch that is the default branch is refused even under the prefix, and 
 
 test('the permissions each command asks for are only what it needs', async () => {
   const cases: [string[], Permissions][] = [
-    [['push', 'claude/x', '--bundle', '{bundle}'], { contents: 'write' }],
-    [['pr', 'main', 'T', '--head', 'claude/x', '--body-file', '{body}'], { contents: 'read', pull_requests: 'write' }],
+    [['push', 'agent/x', '--bundle', '{bundle}'], { contents: 'write' }],
+    [['pr', 'main', 'T', '--head', 'agent/x', '--body-file', '{body}'], { contents: 'read', pull_requests: 'write' }],
     [['pr-body', '12', '--body-file', '{body}'], { pull_requests: 'write' }],
     [['issue-comment', '60', '--body-file', '{body}'], { issues: 'write' }],
   ];
@@ -126,20 +126,20 @@ test('refused before any token is minted or write is started', async () => {
   const cases: [string[], RegExp][] = [
     [['push', 'main', '--bundle', '{bundle}'], /protected/],
     [['push', 'MAIN', '--bundle', '{bundle}'], /protected/],
-    [['push', '+claude/x', '--bundle', '{bundle}'], /not a plain/],
-    [['push', 'claude/x:main', '--bundle', '{bundle}'], /not a plain/],
+    [['push', '+agent/x', '--bundle', '{bundle}'], /not a plain/],
+    [['push', 'agent/x:main', '--bundle', '{bundle}'], /not a plain/],
     [['push', 'a..b', '--bundle', '{bundle}'], /not a plain/],
-    [['push', 'claude/x'], /usage/],
-    [['push', 'claude/x', '--repo-dir', '/somewhere', '--bundle', '{bundle}'], /usage/],
-    [['push', 'claude/x', '--bundle', '{bundle}', '--force'], /usage/],
-    [['push', 'claude/x', '--bundle', 'sub/b.bundle'], /bare file name/],
-    [['push', 'claude/x', '--bundle', '../b.bundle'], /bare file name/],
-    [['push', 'claude/x', '--bundle', 'missing.bundle'], /cannot read/],
-    [['pr', 'main', 'Two\nlines', '--head', 'claude/x', '--body-file', '{body}'], /title/],
-    [['pr', 'main', 'T', '--head', 'feature/x', '--body-file', '{body}'], /must start with claude\//],
+    [['push', 'agent/x'], /usage/],
+    [['push', 'agent/x', '--repo-dir', '/somewhere', '--bundle', '{bundle}'], /usage/],
+    [['push', 'agent/x', '--bundle', '{bundle}', '--force'], /usage/],
+    [['push', 'agent/x', '--bundle', 'sub/b.bundle'], /bare file name/],
+    [['push', 'agent/x', '--bundle', '../b.bundle'], /bare file name/],
+    [['push', 'agent/x', '--bundle', 'missing.bundle'], /cannot read/],
+    [['pr', 'main', 'Two\nlines', '--head', 'agent/x', '--body-file', '{body}'], /title/],
+    [['pr', 'main', 'T', '--head', 'feature/x', '--body-file', '{body}'], /must start with agent\//],
     [['pr', 'main', 'T', '--head', 'main', '--body-file', '{body}'], /protected|must start/],
     [['pr', 'main', 'T', '--body-file', '{body}'], /usage/],
-    [['pr', 'main', 'T', '--head', 'claude/x', '--body', 'inline'], /usage/],
+    [['pr', 'main', 'T', '--head', 'agent/x', '--body', 'inline'], /usage/],
     [['pr-body', 'abc', '--body-file', '{body}'], /PR number/],
     [['pr-body', '12'], /usage/],
     [['issue-comment', '0', '--body-file', '{body}'], /issue number/],
@@ -195,12 +195,12 @@ const basenameOf = (p: string): string => p.slice(p.lastIndexOf('/') + 1);
 test('bodies are sent on stdin, never argv; empty and oversized ones are refused', async () => {
   const t = setup();
   const untrusted = '$(rm -rf /) `x` --title=evil; --admin\n';
-  assert.equal(await main(['pr', 'main', 'A title', '--head', 'claude/feature', '--body-file', basenameOf(t.body(untrusted))], t.deps), 0);
+  assert.equal(await main(['pr', 'main', 'A title', '--head', 'agent/feature', '--body-file', basenameOf(t.body(untrusted))], t.deps), 0);
   assert.equal(await main(['pr-body', '12', '--body-file', basenameOf(t.body('new body'))], t.deps), 0);
   assert.equal(await main(['issue-comment', '60', '--body-file', basenameOf(t.body('hello'))], t.deps), 0);
   const gh = t.calls.filter((c) => c.file === '/bin/gh');
   assert.deepEqual(gh.map((c) => c.args), [
-    ['pr', 'create', '--repo', 'me/app', '--base', 'main', '--head', 'claude/feature', '--title=A title', '--body-file', '-'],
+    ['pr', 'create', '--repo', 'me/app', '--base', 'main', '--head', 'agent/feature', '--title=A title', '--body-file', '-'],
     ['pr', 'edit', '12', '--repo', 'me/app', '--body-file', '-'],
     ['issue', 'comment', '60', '--repo', 'me/app', '--body-file', '-'],
   ]);
@@ -243,12 +243,12 @@ test('a real bundle: only the requested branch lands in a bare repo with no url 
   const sh = (cwd: string, args: string[], env: Record<string, string> = {}) => spawnSync(git, args, { cwd, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: u.root, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', ...env } });
   const wt = join(u.root, 'agent-wt');
   mkdirSync(wt);
-  sh(wt, ['init', '-q', '-b', 'claude/feat']);
+  sh(wt, ['init', '-q', '-b', 'agent/feat']);
   sh(wt, ['config', 'url.file:///nonexistent/.pushInsteadOf', 'https://github.com/']);
   sh(wt, ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'x']);
-  sh(wt, ['branch', 'claude/other']);
+  sh(wt, ['branch', 'agent/other']);
   const sha = sh(wt, ['rev-parse', 'HEAD']).stdout.trim();
-  assert.equal(sh(wt, ['bundle', 'create', join(u.outbox, 'feat.bundle'), 'refs/heads/claude/feat', 'refs/heads/claude/other']).status, 0);
+  assert.equal(sh(wt, ['bundle', 'create', join(u.outbox, 'feat.bundle'), 'refs/heads/agent/feat', 'refs/heads/agent/other']).status, 0);
   const probes: { refs: string; type: string; rewrites: number | null; alternates: boolean }[] = [];
   u.deps.git = git;
   u.deps.run = (file, args, o) => {
@@ -260,16 +260,16 @@ test('a real bundle: only the requested branch lands in a bare repo with no url 
     const r = spawnSync(file, args, { cwd: o.cwd, env: o.env as NodeJS.ProcessEnv, encoding: 'utf8' });
     return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
   };
-  assert.equal(await main(['push', 'claude/feat', '--bundle', 'feat.bundle'], u.deps), 0, u.err.join(''));
-  assert.deepEqual(probes, [{ refs: 'refs/heads/claude/feat', type: 'commit', rewrites: 1, alternates: false }]);
+  assert.equal(await main(['push', 'agent/feat', '--bundle', 'feat.bundle'], u.deps), 0, u.err.join(''));
+  assert.deepEqual(probes, [{ refs: 'refs/heads/agent/feat', type: 'commit', rewrites: 1, alternates: false }]);
   writeFileSync(join(u.outbox, 'junk.bundle'), 'not a bundle at all');
-  assert.equal(await main(['push', 'claude/feat', '--bundle', 'junk.bundle'], u.deps), 1, 'a bundle that does not verify is a failure, and the token is revoked');
+  assert.equal(await main(['push', 'agent/feat', '--bundle', 'junk.bundle'], u.deps), 1, 'a bundle that does not verify is a failure, and the token is revoked');
   assert.equal(u.revoked.length, 2);
 });
 
 test('the token is in no file: git gets it on descriptor 3 only, gh in its own environment only; never in argv, output or errors; revoked afterwards', async () => {
   const t = setup({ run: (file, a) => (file === '/bin/gh' || ['push', 'init', 'fetch', 'bundle'].includes(a[0]!) ? { stdout: `url ${TOKEN}\n`, stderr: file === '/bin/gh' ? `echoed ${TOKEN}\n` : '' } : undefined) });
-  assert.equal(await main(['push', 'claude/x', '--bundle', t.bundle()], t.deps), 0);
+  assert.equal(await main(['push', 'agent/x', '--bundle', t.bundle()], t.deps), 0);
   assert.equal(await main(['issue-comment', '60', '--body-file', t.body('hi')], t.deps), 0);
   const writes = writers(t.calls);
   assert.equal(writes.length, 5);
@@ -292,11 +292,11 @@ test('the token is in no file: git gets it on descriptor 3 only, gh in its own e
 
 test('failures: a failing child exits 1, the temp dir is removed and the token revoked; a revoke that fails only warns; a malformed token never reaches a child', async () => {
   const t = setup({ run: (_f, a) => (a[0] === 'push' ? { code: 1, stderr: 'rejected\n' } : undefined), revoke: async () => { throw new Error('HTTP 500'); } });
-  assert.equal(await main(['push', 'claude/x', '--bundle', t.bundle()], t.deps), 1);
+  assert.equal(await main(['push', 'agent/x', '--bundle', t.bundle()], t.deps), 1);
   assert.match(t.err.join(''), /rejected[\s\S]*could not revoke the token: HTTP 500[\s\S]*git push failed \(exit 1\)/);
   assert.equal(existsSync(writers(t.calls)[0]!.dir), false);
   const u = setup({ token: async () => 'bad\ntoken' });
-  assert.equal(await main(['push', 'claude/x', '--bundle', u.bundle()], u.deps), 1);
+  assert.equal(await main(['push', 'agent/x', '--bundle', u.bundle()], u.deps), 1);
   assert.equal(writers(u.calls).length, 0);
   assert.ok(!u.err.join('').includes('bad\ntoken'));
 });
@@ -323,7 +323,7 @@ test('a signal during the call removes the temp dir, revokes the token and exits
       return undefined;
     },
   });
-  assert.equal(await main(['push', 'claude/x', '--bundle', t.bundle()], t.deps), 0);
+  assert.equal(await main(['push', 'agent/x', '--bundle', t.bundle()], t.deps), 0);
   await signalled;
   assert.equal(whileMinting, 3);
   assert.equal(during, 3, 'the handlers are still there while the DELETE runs');
