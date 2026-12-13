@@ -2,7 +2,7 @@
 
 The RFC (`docs/rfc.md`) owns what and why. This owns how and when. Each step has a gate; no step starts past an open gate. A step that calls a model, runs unattended or moves private material into this repo also has a stop rule: a bar that, when hit, stops the work until the cause is fixed. Numbers marked (start) are guesses to calibrate.
 
-**Now:** step 0 is done. Step 1 (poll) is built and its table tests pass; a live run on the owner's repos matched the GitHub pages, and a second run fired nothing new. Step 2 (notify, the schedule and the baseline) is next and has not been started.
+**Now:** step 0 is done. Step 1 (poll) is built, merged, and its table tests pass. Its gate is open: the owner's live run on their own repos, checked against the GitHub pages, followed by a second run that fires nothing new, is still to do. Step 2 (notify, the schedule and the baseline) has not been started.
 
 Pick up here:
 
@@ -10,7 +10,7 @@ Pick up here:
 |---|---|---|
 | PR 1, the audit and the amended docs | merged 2026-12-13 | owner |
 | PR 2, poll | merged 2026-12-13 | owner |
-| A repo watched again after a gap is quiet | branch `claude/quiet-rewatch`, reviewed, PR to follow | owner to review and merge |
+| PR 3, a repo watched again after a gap is quiet | merged 2026-12-13 | owner |
 | Step 1 gate | open | owner runs `npm run poll` with their own settings file, which must now name `state.dir`, and agrees with what it kept |
 | Lint, a ruleset on `main`, a names check (RFC 9.10) | asked, not answered | owner. Suggested: oxlint, since the usual TypeScript lint plugin does not accept this compiler version yet; a ruleset that needs a PR and a green check; a names check in CI and before push |
 | A licence file | asked, not answered | owner |
@@ -118,5 +118,6 @@ When the answer to a decision is a name that is not already public (a workspace,
 | 2026-12-12 | A state folder that cannot be written ends the run and is recorded as `could_not_run` with reason `state_unwritable` (RFC 5.3) | Claude, from the review of the fixes |
 | 2026-12-12 | Not changed: a repo watched again after a gap fires what changed while it was unwatched, as RFC 5.4 says. Whether old changes should be silenced after a gap is a question for the owner | Claude, from the re-review |
 | 2026-12-13 | PR 1 and PR 2 merged into `main` | owner |
+| 2026-12-13 | The Now line said the step 1 live run was done; it is not. Corrected | owner |
 | 2026-12-13 | A repo watched again after a gap is quiet: a poll that finds a read repo no longer watched marks it away, and its next full read is a silent baseline (RFC 5.4). Overturns the row above | owner |
 | 2026-12-13 | A review of that change confirmed 1 of 5 findings: the read on return still carried CI and merge state from before the gap, so a recovery or conflict from the gap could fire a poll later. Fixed: that read is a first read in every field but the counter. Not changed: the away mark is lost with a lost poll.json, the same as before the change (RFC 5.4) | Claude, from the review |
