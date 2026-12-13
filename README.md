@@ -19,7 +19,54 @@ Node 24 or later.
 
     npm ci
     npm run check
+    npm run lint
     npm test
+    npm run names
+
+`npm run lint` is oxlint (correctness rules, warnings denied; config in `.oxlintrc.json`). CI runs the first four on every PR as one job, `check`, with the names check last.
+
+### Names check
+
+This repo is public, so it must hold no company, client, person or private path names. `npm run names` fails when a tracked file or a commit message on the branch (since `origin/main`, or `--base <ref>`) holds a forbidden term. It prints the file and line and never the match.
+
+Two layers. The generic patterns are built in: an absolute home path (`/Users/<name>/`, `/home/<name>/`) and any email address other than a `noreply` sender or an `example.com` style address. The private list is a plain file, one term per line, `#` for comments, matched case-insensitively as part of a word. It lives outside the repo, so the repo never holds the names it forbids. Point to it with, in order, `--list <file>`, the `VIG_CREW_NAMES_LIST` environment variable, or `names.listFile` in the settings file (see `settings.example.json`). With none of those the check runs the generic patterns only and says the private list was not loaded. A list that is named and cannot be read fails the check.
+
+    npm run hooks
+
+Installs a git pre-push hook that runs the check, with your private list. It leaves a pre-push hook it did not write alone. CI has no private list: it runs the generic patterns, and also the terms if you add them as a repository secret named `NAMES_LIST` (the file's contents). Fork PRs get no secrets, so they run the generic patterns only.
+
+### Ruleset on `main`
+
+GitHub settings are changed by the owner, not by a script here. This requires a PR and a passing `check` (the CI job) before anything lands on `main`; run it once with `gh` signed in as an admin of the repo:
+
+    gh api repos/defaultdave/vig-crew/rulesets --method POST --input - <<'JSON'
+    {
+      "name": "main requires a PR and a green check",
+      "target": "branch",
+      "enforcement": "active",
+      "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+      "bypass_actors": [],
+      "rules": [
+        {
+          "type": "pull_request",
+          "parameters": {
+            "required_approving_review_count": 0,
+            "dismiss_stale_reviews_on_push": false,
+            "require_code_owner_review": false,
+            "require_last_push_approval": false,
+            "required_review_thread_resolution": false
+          }
+        },
+        {
+          "type": "required_status_checks",
+          "parameters": {
+            "strict_required_status_checks_policy": false,
+            "required_status_checks": [{ "context": "check" }]
+          }
+        }
+      ]
+    }
+    JSON
 
 ## Run
 

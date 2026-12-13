@@ -23,6 +23,8 @@ One home for a whole ecosystem of agent work: the crew of agents, skills, workfl
 
 - `npm test`: unit tests
 - `npm run check`: type check
+- `npm run lint`: oxlint
+- `npm run names`: fail on a forbidden term in a tracked file or a branch commit message; `npm run hooks` installs it as a pre-push hook
 - `npm run setup`: questionnaire that writes the settings file and offers to install the schedule (default no)
 - `npm run poll`: one poll of the watched repos (`npm run poll -- --settings <file> --state <folder>`)
 - `npm run notify`: alert what is new since the last run and redraw `desk.md` (same options)
