@@ -15,6 +15,7 @@
     "tick": "node src/schedule/cli.ts tick",
     "schedule": "node src/schedule/cli.ts",
     "setup": "node src/setup/cli.ts",
+    "agent-git:install": "node src/app/install-cli.ts",
     "lint": "oxlint . --deny-warnings",
     "names": "node src/names/cli.ts",
     "hooks": "node src/names/hooks-cli.ts"

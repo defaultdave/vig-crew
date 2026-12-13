@@ -37,5 +37,9 @@
   },
   "baseline": {
     "windowDays": 28
+  },
+  "agent": {
+    "appConfig": "~/.config/example-agents/app.conf",
+    "repo": "your-org/your-app"
   }
 }

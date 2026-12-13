@@ -96,6 +96,40 @@ Optional. Install it from `npm run setup`, or with:
 
 This writes a launchd job (`~/Library/LaunchAgents/vig-crew.tick.plist`) that starts a tick every `schedule.tickSeconds` seconds (60 by default, and no longer than the shortest poll interval) while the Mac is awake. A tick reads settings each time, so a change to settings takes effect at the next tick; reinstall only to change the seconds between ticks. A tick polls when the day or night interval in settings has passed, then runs notify; each step has a time limit. A tick holds a lock for its whole run, and a poll or notify started by hand takes the same lock, so the two never overlap; a start that finds it held says so on the desk and stops. A gap longer than twice the interval (the Mac asleep, say) shows on the desk as a missed window. The job's own output, kept only when a step fails, is in `logs/tick.log` in the state folder. `npm run schedule -- print` shows the job without installing it; `npm run schedule -- uninstall` removes it.
 
+### Agents as an App
+
+Agents never use your login. They push branches and open or edit PRs as a GitHub App you own, so you can approve what they open and the App's permissions bound what they can do. Settings name the App's config file and the one repo a token is scoped to:
+
+    "agent": { "appConfig": "~/.config/example-agents/app.conf", "repo": "your-org/your-app" }
+
+Both are required once the section exists; there is no default path. The config is `KEY=VALUE` lines: `APP_ID`, `APP_INSTALLATION_ID`, `APP_KEY` (the signing key; a relative path is taken from the config's folder) and optionally `APP_CLIENT_ID`.
+
+**Install it outside the repo.** `agent-git` runs outside the agent sandbox, so it must never run code the agent can edit. Install a copy to a folder no agent can write:
+
+    npm run agent-git:install                    # ~/.local/share/vig-crew/agent-git
+    npm run agent-git:install -- --dir <folder>  # elsewhere; read at install time only
+
+It prints one command, the installed launcher, which clears the environment and runs the copy. Allow that absolute path and nothing else in your own Claude Code permissions, outside the sandbox. Never allow `npm run agent-git` or anything npm resolves from a working folder. Run the install again after you pull changes to this code.
+
+    <installed>/agent-git push <branch> --repo-dir <worktree>
+    <installed>/agent-git pr <base> <title> --repo-dir <worktree> --body-file <file>
+    <installed>/agent-git pr-body <number> --body-file <file>
+    <installed>/agent-git issue-comment <number> --body-file <file>
+
+What it guarantees:
+
+- **Settings are fixed.** The installed copy reads `~/.config/vig-crew/settings.json` by the passwd home, never `VIG_CREW_SETTINGS` or `$HOME`, so a caller cannot repoint the repo or the App config.
+- **Bodies come from the outbox only.** `--body-file` must be a regular file inside `agent-outbox` in the state folder (`state.dir`), after links are resolved. The App config, its key, and any link out of that folder are refused. Let the agent write to that folder, and nowhere you keep secrets.
+- **The worktree is named, not assumed.** `--repo-dir` must be a git worktree whose `origin` is the configured repo. The push does not use that worktree's config: the commit is pushed from a fresh bare repo with no config, to the one pinned URL, so a URL rewrite or proxy setting in the worktree cannot redirect it. `push` never takes `main` or `master` and never forces.
+- **One small token per call.** It is scoped to the one repo and asked for only the permissions that command needs (push: Contents write; pr: Pull requests write, Contents read; pr-body: Pull requests write; issue-comment: Issues write). A reply with a wider repo list or more permissions is refused and revoked. The token is revoked when the call ends.
+- **The token stays out of sight.** `git` and `gh` start with an environment built from nothing and no shell. The token reaches them only through files in a private temp folder, removed on exit and on a signal. The git credential script answers only the password prompt of the App's account on github.com. The token is never in argv, in the environment, or in output.
+
+**Add this repo to an existing App installation.** In GitHub, open the App's installation (Settings, Applications, Configure), choose "Only select repositories", and add this repo. Do not choose all repositories.
+
+**Permissions** (read and write): Contents, Pull requests, Issues (for `issue-comment`); Metadata read comes with every App. No Checks, Commit statuses, Workflows, Administration, Secrets or Actions. Without Workflows the App cannot push changes under `.github/`, so those stay your push.
+
+**The signing key** lives outside the repo and cannot be read inside the agent sandbox. That is why the installed `agent-git` is an approved command and runs outside it.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
