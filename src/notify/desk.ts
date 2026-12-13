@@ -143,6 +143,9 @@ export function renderDesk(input: DeskInput): string {
   const lastGood = polls.filter((r) => r.result === 'ok').at(-1);
   const last = polls.at(-1);
   const notRunLines = notRun(input);
+  // What the schedule recorded since done began: missed windows, a held or broken lock, a step past its limit.
+  const schedule = input.runs.filter((r) => r.lane === 'schedule' && Date.parse(r.at) >= since.getTime());
+  const scheduleLines = schedule.map((r) => `${local(r.at)}: ${r.reason === 'missed_window' && r.since ? `missed window, no poll from ${local(r.since)}` : escapeMd(r.message ?? r.reason ?? 'unknown')}`);
 
   return [
     `# Desk\n\nDrawn ${local(input.now)}. Done counts from ${local(since)}.\n`,
@@ -151,6 +154,7 @@ export function renderDesk(input: DeskInput): string {
     section('Decisions', [], 'None.'),
     '## Detail\n',
     `- Did not run:${notRunLines.length > 0 ? '' : ' nothing'}${notRunLines.map((l) => `\n  - ${l}`).join('')}`,
+    `- Schedule:${scheduleLines.length > 0 ? '' : ' nothing missed'}${scheduleLines.map((l) => `\n  - ${l}`).join('')}`,
     '- Fallbacks: none',
     '- Cost: no model calls',
     `- Last good poll: ${lastGood ? local(lastGood.at) : 'never'}`,
