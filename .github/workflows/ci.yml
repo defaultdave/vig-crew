@@ -25,6 +25,13 @@ jobs:
       - run: npm run check
       - run: npm run lint
       - run: npm test
+      # The monitor under tools/monitor has its own package.json (it needs `ws`), so its own install.
+      - name: monitor
+        working-directory: tools/monitor
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
       # The private list is an optional repo secret. Without it (or on a fork PR) only the generic patterns run.
       - name: names
         env:

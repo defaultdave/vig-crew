@@ -11,6 +11,8 @@ Scripts do the noticing and bookkeeping. Models are called by scripts, for named
 
 It is company agnostic: a settings file (`~/.config/vig-crew/settings.json`, see `settings.example.json`) decides what it watches and how it runs.
 
+The local monitor (a read-only dashboard of runs and agents, fed by a hook) is in `tools/monitor`; see its README.
+
 Status: early. See `docs/plan.md` for where it stands and `docs/rfc.md` for the design.
 
 ## Develop
@@ -23,7 +25,7 @@ Node 24 or later.
     npm test
     npm run names
 
-`npm run lint` is oxlint (correctness rules, warnings denied; config in `.oxlintrc.json`). CI runs the first four on every PR as one job, `check`, with the names check last.
+`npm run lint` is oxlint (correctness rules, warnings denied; config in `.oxlintrc.json`). CI runs these on every PR as one job, `check`, with the names check last. The monitor under `tools/monitor` has its own `package.json`, so CI also runs `npm ci`, `npm run typecheck` and `npm test` there (the monitor's step runs before the names check).
 
 ### Names check
 

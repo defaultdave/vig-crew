@@ -1,0 +1,23 @@
+{
+  "name": "vig-crew-monitor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local, read-only dashboard of what the crew is doing",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "monitor": "node server/src/main.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p ui",
+    "test": "node --test \"emit/**/*.test.mjs\" \"server/**/*.test.ts\" \"shared/**/*.test.mjs\" \"ui/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "ws": "8.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/ws": "8.18.2",
+    "typescript": "7.0.2"
+  }
+}
