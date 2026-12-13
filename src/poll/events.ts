@@ -22,8 +22,8 @@ export type StepContext = {
 const HOUR_MS = 3_600_000;
 const notMe = (author: string, ctx: StepContext): boolean => author.toLowerCase() !== ctx.me.login.toLowerCase();
 
-/** Waiting on review: open, not a draft, a reviewer asked, no verdict yet. */
-const waiting = (pr: Observed): boolean =>
+/** Waiting on review: open, not a draft, a reviewer asked, no verdict yet. The desk reads it too. */
+export const waiting = (pr: Observed): boolean =>
   pr.state === 'open' && !pr.isDraft && pr.requests.length > 0 && pr.decision !== 'approved' && pr.decision !== 'changes_requested';
 
 /**

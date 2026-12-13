@@ -149,7 +149,9 @@ A poll that could not read a repo changes no snapshot for it and fires only `cou
 
 `desk.md` always, rewritten each poll under three headings: done, to do, decisions. Under them a detail block that is always there, even when empty: did not run (what, why, since when), fallbacks, cost, and when the last good poll was, so a stale desk cannot pass for a quiet one. Every line links to its evidence: the PR, the review file, the clip, the log. Decisions are numbered and offer fixed choices.
 
-A macOS notification per poll that has an event whose default alert is notify. A Slack DM to yourself when the machine has been idle for a set time or the screen is locked. Secrets such as the webhook URL live in the OS keychain, named in settings, never in the repo.
+Done lists what finished since the evening before the current day began (`dayHours`), so the first desk of the day still shows the night; to do is read from the snapshots, so it shows what stands now; comments stay there until the owner comments or reviews after them. Lines in the detail block link to the log. Text from GitHub is escaped so it renders as itself, and only an https address becomes a link.
+
+A macOS notification per run that has an event whose default alert is notify. Comments made only by bots go to the desk, not a notification. Notify remembers the ids it has dealt with and saves them before it sends, so a run killed in between loses that notification rather than repeating it, and the event is still on the desk. Its first run records what is there and alerts nothing. A notification that fails shows under "did not run", and its events go again with the next run's until one gets through. The title and body reach `osascript` as arguments to a fixed script, never as script. A Slack DM to yourself when the machine has been idle for a set time or the screen is locked. Secrets such as the webhook URL live in the OS keychain, named in settings, never in the repo.
 
 ### 5.6 Talking back
 
