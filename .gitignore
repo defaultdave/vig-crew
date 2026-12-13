@@ -2,4 +2,5 @@ node_modules/
 .claude/.cc-writes/
 .claude/settings.local.json
 .DS_Store
+.claude/worktrees/
 monitor-events/

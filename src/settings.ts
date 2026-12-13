@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 
 /** One agent and the repos where its PRs count as the owner's. The login is `slug`, `app/slug` or `slug[bot]`; each repo is owned by `who.login`. */
@@ -38,10 +38,21 @@ export type Settings = {
     /** Days a run looks back from its end date when no start date is given. */
     windowDays: number;
   };
+  /** The agents' own GitHub identity (a GitHub App). `null` when not set up; `agent-git` then refuses to run. */
+  agent: {
+    /** The App's KEY=VALUE config file, kept outside the repo and outside the agent sandbox. */
+    appConfig: string;
+    /** The one repo ("owner/name") an agent token is scoped to. */
+    repo: string;
+    /** Agents push only to branches under this prefix (default `agent/`). Never `claude/`: owner sessions use it. */
+    branchPrefix: string;
+  } | null;
 };
 
-export const defaultPath = (): string =>
-  process.env.VIG_CREW_SETTINGS ?? join(homedir(), '.config', 'vig-crew', 'settings.json');
+/** The settings file at its fixed place, from the passwd entry: neither `VIG_CREW_SETTINGS` nor `$HOME` can move it. Used where the caller is not trusted. */
+export const fixedPath = (): string => join(userInfo().homedir, '.config', 'vig-crew', 'settings.json');
+
+export const defaultPath = (): string => process.env.VIG_CREW_SETTINGS ?? join(homedir(), '.config', 'vig-crew', 'settings.json');
 
 /** Shorter ticks only spend time starting processes: the poll itself is never due more than once a minute. */
 export const MIN_TICK_SECONDS = 10;
@@ -57,7 +68,7 @@ const expand = (path: string): string => resolve(path === '~' || path.startsWith
 
 export function parseSettings(raw: unknown): Settings {
   const errors: string[] = [];
-  const s = raw as (Omit<Partial<Settings>, 'alerts' | 'schedule' | 'baseline'> & { alerts?: Partial<Settings['alerts']>; schedule?: Partial<Settings['schedule']>; baseline?: Partial<Settings['baseline']> }) | null;
+  const s = raw as (Omit<Partial<Settings>, 'alerts' | 'schedule' | 'baseline' | 'agent'> & { alerts?: Partial<Settings['alerts']>; schedule?: Partial<Settings['schedule']>; baseline?: Partial<Settings['baseline']>; agent?: Partial<NonNullable<Settings['agent']>> | null }) | null;
   if (!s || typeof s !== 'object') throw new Error('settings: not an object');
 
   if (typeof s.who?.login !== 'string' || !s.who.login) errors.push('who.login: required');
@@ -109,8 +120,18 @@ export function parseSettings(raw: unknown): Settings {
   const windowDays = s.baseline?.windowDays ?? 28;
   if (!(isNum(windowDays) && Number.isInteger(windowDays) && windowDays >= 1 && windowDays <= 366)) errors.push('baseline.windowDays: a whole number of days, 1 to 366');
 
+  // Both are required once the section exists: no default path, because a default would name the owner's config folder in a public repo.
+  const agent = s.agent ?? null;
+  if (agent !== null && (typeof agent !== 'object' || typeof agent.appConfig !== 'string' || !agent.appConfig || !isName(agent.repo))) {
+    errors.push('agent: { "appConfig": "<path to the App config file>", "repo": "owner/name" } or left out');
+  } else if (agent !== null && agent.branchPrefix !== undefined && !(typeof agent.branchPrefix === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*\/$/.test(agent.branchPrefix))) {
+    errors.push('agent.branchPrefix: a folder-like prefix such as "agent/"');
+  } else if (agent !== null && agent.branchPrefix?.toLowerCase() === 'claude/') {
+    errors.push('agent.branchPrefix: "claude/" is where the owner\'s own sessions branch; choose another, such as "agent/"');
+  }
+
   if (errors.length) throw new Error(`settings:\n  ${errors.join('\n  ')}`);
-  return { who: { login: s.who!.login, teams, agents }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat }, schedule: { tickSeconds }, baseline: { windowDays } };
+  return { who: { login: s.who!.login, teams, agents }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat }, schedule: { tickSeconds }, baseline: { windowDays }, agent: agent === null ? null : { appConfig: expand(agent.appConfig as string), repo: agent.repo as string, branchPrefix: agent.branchPrefix ?? 'agent/' } };
 }
 
 export function loadSettings(path = defaultPath()): Settings {

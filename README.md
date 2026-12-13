@@ -98,6 +98,45 @@ Optional. Install it from `npm run setup`, or with:
 
 This writes a launchd job (`~/Library/LaunchAgents/vig-crew.tick.plist`) that starts a tick every `schedule.tickSeconds` seconds (60 by default, and no longer than the shortest poll interval) while the Mac is awake. A tick reads settings each time, so a change to settings takes effect at the next tick; reinstall only to change the seconds between ticks. A tick polls when the day or night interval in settings has passed, then runs notify; each step has a time limit. A tick holds a lock for its whole run, and a poll or notify started by hand takes the same lock, so the two never overlap; a start that finds it held says so on the desk and stops. A gap longer than twice the interval (the Mac asleep, say) shows on the desk as a missed window. The job's own output, kept only when a step fails, is in `logs/tick.log` in the state folder. `npm run schedule -- print` shows the job without installing it; `npm run schedule -- uninstall` removes it.
 
+### Agents as an App
+
+Agents never use your login. They push branches and open or edit PRs as a GitHub App you own, so you can approve what they open and the App's permissions bound what they can do. Settings name the App's config file and the one repo a token is scoped to:
+
+    "agent": { "appConfig": "~/.config/example-agents/app.conf", "repo": "your-org/your-app" }
+
+Both are required once the section exists; there is no default path. `branchPrefix` is optional (default `agent/`): agents push only to, and open PRs only from, branches under it. `claude/` is refused, because your own sessions branch there and the App could otherwise fast-forward your open PR branches. The config is `KEY=VALUE` lines: `APP_ID`, `APP_INSTALLATION_ID`, `APP_KEY` (the signing key; a relative path is taken from the config's folder) and optionally `APP_CLIENT_ID`.
+
+**Install it from a separate clone.** `agent-git` runs outside the agent sandbox, so it must never run code the agent can edit. That includes the installer, and the bytes it installs. The installer's own code comes from a clone of this repo kept where no agent can write (for example `~/.local/src/vig-crew`, never under the Workspace the agent can write, never under `$TMPDIR`); run it with an absolute node, not through npm (npm would run whatever is in `node_modules/.bin`). The files it installs come from nowhere local: it clones the repo afresh from GitHub into a private temp folder, so every object is hashed on arrival, runs `git fsck --strict`, checks that the commit you named is in it, reads the files with `git show <sha>:<file>` with replace refs off, and deletes the clone.
+
+    git clone --no-local https://github.com/<owner>/<name>.git ~/.local/src/vig-crew
+    /opt/homebrew/bin/node ~/.local/src/vig-crew/src/app/install-cli.ts --sha <40-hex commit you reviewed> --repo <owner>/<name> --writable <folder the sandbox can write> [--writable <another>] [--dir <folder>]
+
+It refuses to run from a clone under `$TMPDIR` or any `--writable` folder, and prints the commit and a hash of each file; check the commit is the one you meant. The default install folder is `~/.local/share/vig-crew/agent-git`. `--sha`, `--repo`, `--dir` and `--writable` are read at install time only. List every folder your agent sandbox can write with `--writable`: the install refuses a folder under the installer's clone, under `$TMPDIR`, under any of those (compared as the file system compares them, so on macOS case and Unicode form do not matter), or inside a git work tree. The agent runs as you, so file modes are only a second line: keeping the install folder and the installer's clone outside every sandbox write allowance is on you.
+
+It prints one command, the installed launcher. The launcher starts with `sh -p`, so `SHELLOPTS`, `BASH_ENV` and the like are ignored, and its first act is `env -i` with an absolute node (a stable `/opt/homebrew/bin/node` or `/usr/local/bin/node` when there is one; if node later disappears it prints the install command above). Allow that absolute path and nothing else in your own Claude Code permissions, outside the sandbox. Never allow `npm run` anything or a command npm resolves from a working folder. Run the install again after you review a newer commit.
+
+The agent hands everything over through the outbox, the folder `agent-outbox` in the state folder (`state.dir`); let the agent write there, and nowhere you keep secrets. A push is a git bundle the agent makes inside its sandbox:
+
+    git bundle create <state.dir>/agent-outbox/<name>.bundle refs/heads/<branch>
+    <installed>/agent-git push <branch> --bundle <name>.bundle
+    <installed>/agent-git pr <base> <title> --head <branch> --body-file <name>
+    <installed>/agent-git pr-body <number> --body-file <name>
+    <installed>/agent-git issue-comment <number> --body-file <name>
+
+What it guarantees:
+
+- **Settings are fixed.** The installed copy reads `~/.config/vig-crew/settings.json` by the passwd home, never `VIG_CREW_SETTINGS` or `$HOME`, so a caller cannot repoint the repo, the App config or the branch prefix. `agent.appConfig` and `state.dir` must be absolute or start with `~/`; a relative path would mean the caller's working folder.
+- **Only the outbox is read, and never the agent's `.git`.** A body or bundle must be a bare file name, a direct child of the outbox: no `/`, no `..`. The outbox must be a real folder, not a link. `agent-git` moves into it, checks it is the folder it checked, and opens the name relative to it without following a link, so nothing can be swapped underneath. The file must be regular, with one name (a hard link to the App config is refused), and within the size cap. A body that holds `PRIVATE KEY` is refused.
+- **Push is from a bundle, to one branch.** The bundle is copied into a private folder, verified, and only `refs/heads/<branch>` is fetched from it into a fresh bare repo with no config, then pushed from there to the one pinned URL. No URL rewrite, proxy or object store of the agent's is involved. `push` never forces, only takes branches under `branchPrefix`, and refuses the repo's default branch (asked of GitHub).
+- **One small token per call, never on disk.** It is scoped to the one repo and asked for only the permissions that command needs (push: Contents write; pr: Pull requests write, Contents read; pr-body: Pull requests write; issue-comment: Issues write). A reply with a wider repo list or more permissions is refused and revoked. The token is revoked when the call ends, and also when SIGINT, SIGTERM or SIGHUP ends it: the handlers stay until the revoke is done and a second signal does nothing meanwhile.
+- **The token stays out of sight.** `git` and `gh` start with an environment built from nothing and no shell. The token is in no file: git's credential script reads it from a descriptor only that git child inherits and answers only the password prompt of the App's account on github.com, and `gh` has it in its own environment for that one spawn. It is never in argv, in a file, or in output. Per-call folders hold no secret, are removed on exit, and stale ones are swept at the next start.
+
+**Add this repo to an existing App installation.** In GitHub, open the App's installation (Settings, Applications, Configure), choose "Only select repositories", and add this repo. Do not choose all repositories.
+
+**Permissions** (read and write): Contents, Pull requests, Issues (for `issue-comment`); Metadata read comes with every App. No Checks, Commit statuses, Workflows, Administration, Secrets or Actions. Without Workflows the App cannot push changes under `.github/`, so those stay your push.
+
+**The signing key** lives outside the repo and cannot be read inside the agent sandbox. That is why the installed `agent-git` is an approved command and runs outside it.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).

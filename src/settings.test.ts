@@ -15,6 +15,7 @@ test('defaults fill poll and day hours', () => {
   const s = parseSettings({ who: { login: 'me' }, state: { dir: '~/somewhere' }, watch: { repos: ['a/b'] } });
   assert.equal(s.state.dir, join(homedir(), 'somewhere'));
   assert.deepEqual([s.who.agents, s.who.teams, s.watch.pollMinutes, s.watch.dayHours, s.watch.stalledHours, s.alerts, s.schedule, s.baseline], [[], [], { day: 5, night: 30 }, { start: 8, end: 19 }, 24, { idleMinutes: 15, chat: null }, { tickSeconds: 60 }, { windowDays: 28 }]);
+  assert.equal(s.agent, null);
 });
 
 test('every problem is reported at once', () => {
@@ -32,11 +33,22 @@ test('every problem is reported at once', () => {
     [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, schedule: { tickSeconds: 60.5 } }, [/schedule.tickSeconds/]],
     [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, baseline: { windowDays: 0 } }, [/baseline.windowDays/]],
     [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, baseline: { windowDays: 2.5 } }, [/baseline.windowDays/]],
+    [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, agent: { repo: 'a/b' } }, [/agent/]],
+    [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, agent: { appConfig: '~/x', repo: 'not a repo' } }, [/agent/]],
+    [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, agent: { appConfig: '~/x', repo: 'a/b', branchPrefix: 'claude' } }, [/branchPrefix/]],
+    [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, agent: { appConfig: '~/x', repo: 'a/b', branchPrefix: 'claude/' } }, [/branchPrefix.*own sessions/]],
+    [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, agent: { appConfig: '~/x', repo: 'a/b', branchPrefix: '' } }, [/branchPrefix/]],
     [{ who: { login: 'me', teams: [['o/t']] }, watch: { repos: [['a/b']], pollMinutes: { day: '5', night: 5 }, dayHours: { start: [8], end: 19 }, stalledHours: true } }, [/who.teams/, /watch.repos/, /pollMinutes/, /dayHours/, /stalledHours/]],
   ];
   for (const [input, patterns] of cases) {
     assert.throws(() => parseSettings(input), (e: Error) => patterns.every((p) => p.test(e.message)));
   }
+});
+
+test('the agent section: the example parses with ~ expanded, and it can be left out', () => {
+  const s = parseSettings(example);
+  assert.deepEqual(s.agent, { appConfig: join(homedir(), '.config/example-agents/app.conf'), repo: 'your-org/your-app', branchPrefix: 'agent/' });
+  assert.equal(parseSettings({ ...example, agent: null }).agent, null);
 });
 
 test('agent entries keep their spelling and repos, whatever the case of the owner', () => {

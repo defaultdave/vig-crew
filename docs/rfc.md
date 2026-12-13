@@ -218,7 +218,7 @@ A ruleset on `main` requires a PR and a passing `check`. GitHub settings are the
 ## 6. Stack
 
 - TypeScript on Node 24 or later (CI runs 25), run directly with type stripping, no build step. `node --test` for tests. `tsc --noEmit` for types.
-- `gh` for GitHub. No token handling in our code.
+- `gh` for GitHub. No token handling in our code, with one exception: `agent-git` (section 7) mints a one-repo App token per call so agents act as the App, not as you.
 - Playwright for the proof lane.
 - `launchd` for scheduling, `osascript` for notifications. The job is optional: `npm run setup` asks for every setting, writes the settings file, and offers to install it, with no as the default.
 - `claude -p` for every model call, through one wrapper: one item and one short foreground call per step, state in files, no step waiting on a background agent.
@@ -228,7 +228,7 @@ A ruleset on `main` requires a PR and a passing `check`. GitHub settings are the
 | Option | Why not |
 |---|---|
 | Bash and jq, like the work kit | Fine for guards; poor for snapshot diffs and priority rules |
-| A GitHub App or webhook server | Needs org admin rights and a public endpoint; polling needs neither |
+| A GitHub App or webhook server | Needs org admin rights and a public endpoint; polling needs neither. A webhook server stays rejected. An App is adopted for agent identity only: one repo-scoped, per-call token, so agents never use the owner's login (issue 60) |
 | GitHub notifications API as the source | Misses CI changes, mixes in noise; may be used as a hint later |
 | An agent that watches in a loop | The research's own finding: chats are the biggest cost and the main source of bookkeeping errors |
 | Recording proof by hand with a screen recorder | The status quo this replaces |
