@@ -3,7 +3,8 @@
     "login": "your-github-login",
     "teams": [
       "your-org/your-team"
-    ]
+    ],
+    "agents": []
   },
   "state": {
     "dir": "~/vig-crew-state"

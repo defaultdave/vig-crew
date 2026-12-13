@@ -24,6 +24,11 @@ export type Question = {
    * @throws with a message for the owner when the answer cannot be used
    */
   apply: (draft: Draft, answer: string) => Draft;
+  /**
+   * Checks an answer kept with Enter against the rest of the draft, which may have changed since it was given.
+   * @throws with a message for the owner when the kept answer no longer fits
+   */
+  check?: (draft: Draft) => void;
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -47,6 +52,7 @@ const NONE = /^(none|-)$/i;
 const LOGIN = /^[A-Za-z0-9][\w-]{0,99}$/;
 const PAIR = /^[\w.-]+\/[\w.-]+$/;
 const ITEM = /^[\w.-]+$/;
+const AGENT = /^(app\/)?[\w.-]+(\[bot\])?$/;
 
 /** Splits a list typed with commas or spaces. `none` or `-` is the empty list. */
 export function parseList(text: string): string[] {
@@ -97,6 +103,17 @@ const pairs = (answer: string, what: string): string[] => {
   return items;
 };
 
+/**
+ * One agent entry typed as `login@owner/repo+owner/repo`.
+ * @throws when the login or a repo is not shaped as settings need
+ */
+export function agentRule(entry: string): { login: string; repos: string[] } {
+  const [login = '', joined = '', ...extra] = entry.split('@');
+  const repos = joined.split('+');
+  if (!AGENT.test(login) || extra.length > 0 || repos.some((r) => !PAIR.test(r))) throw new Error(`${entry}: each must be login@owner/repo, joining repos with +`);
+  return { login, repos };
+}
+
 /** Asks for a whole number at `path`, at least `min`. */
 const count = (path: string[], prompt: string, help: string, fallback: number, min: number, whole = false): Question => ({
   path,
@@ -105,6 +122,15 @@ const count = (path: string[], prompt: string, help: string, fallback: number, m
   current: (d) => text(getIn(d, path), String(fallback)),
   apply: (d, a) => setIn(d, path, parseCount(a, min, whole)),
 });
+
+const agentRepos = (rules: unknown): string[] => (Array.isArray(rules) ? rules.filter(isRecord).flatMap((a) => (Array.isArray(a.repos) ? a.repos.filter((r): r is string => typeof r === 'string') : [])) : []);
+
+/** @throws when a repo is not owned by the draft's login */
+function ownedBy(d: Draft, repos: string[]): void {
+  const login = text(getIn(d, ['who', 'login']), '').toLowerCase();
+  const foreign = repos.filter((r) => r.split('/')[0]?.toLowerCase() !== login);
+  if (foreign.length > 0) throw new Error(`${foreign.join(', ')}: not owned by ${login || 'your login'}`);
+}
 
 /** Every question, in the order asked. */
 export const QUESTIONS: Question[] = [
@@ -124,6 +150,23 @@ export const QUESTIONS: Question[] = [
     help: 'As org/team, separated by commas; none for no teams.',
     current: (d) => list(getIn(d, ['who', 'teams'])),
     apply: (d, a) => setIn(d, ['who', 'teams'], pairs(a, 'org/team')),
+  },
+  {
+    path: ['who', 'agents'],
+    prompt: 'Coding agents whose PRs count as yours, with the repos',
+    help: 'As login@owner/repo, joining several repos with +, such as my-agents@me/app+me/lib; entries separated by commas. The repos must be yours. none for no agents.',
+    current: (d) => {
+      const rules = getIn(d, ['who', 'agents']);
+      const shown = Array.isArray(rules) ? rules.filter(isRecord).map((a) => `${text(a.login, '')}@${Array.isArray(a.repos) ? a.repos.join('+') : ''}`) : [];
+      return shown.length > 0 ? shown.join(', ') : 'none';
+    },
+    apply: (d, a) => {
+      const rules = parseList(a).map(agentRule);
+      ownedBy(d, rules.flatMap((r) => r.repos));
+      return setIn(d, ['who', 'agents'], rules);
+    },
+    // The login is asked first and may have changed since the agents were written.
+    check: (d) => ownedBy(d, agentRepos(getIn(d, ['who', 'agents']))),
   },
   {
     path: ['watch', 'repos'],

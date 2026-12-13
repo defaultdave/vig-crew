@@ -4,6 +4,7 @@
  * file reads raw API data.
  */
 import { GhError } from '../gh.ts';
+import type { AgentRule } from '../settings.ts';
 import type { CiState, Comment, Decision, Mergeable, Observed, PrState, Review, ReviewRequest, Role } from './types.ts';
 
 const PR_FIELDS = `
@@ -124,6 +125,7 @@ export function parsePr(raw: unknown, repo: string): Observed {
     title: str(p.title, 'title'),
     url: str(p.url, 'url'),
     author: who(p.author).login,
+    authorBot: who(p.author).bot,
     state: STATE[str(p.state, 'state')] ?? bad('state'),
     isDraft: p.isDraft === true,
     createdAt: str(p.createdAt, 'createdAt'),
@@ -148,11 +150,23 @@ export function requestsFor(pr: Observed, me: { login: string; teams: string[] }
   return pr.requests.filter((r) => (r.kind === 'user' && same(r.reviewer, me.login)) || (r.kind === 'team' && me.teams.some((t) => same(t, r.reviewer))));
 }
 
+/** An agent login as settings or GitHub spell it, reduced to the bare lowercase slug: `app/x`, `x[bot]` and `x` are one. */
+export const agentKey = (login: string): string => login.toLowerCase().replace(/^app\//, '').replace(/\[bot\]$/, '');
+
+/** The agents (bare logins) whose PRs count as the owner's in `repo`, which must be a repo the owner owns. */
+export function agentsFor(me: { login: string; agents?: AgentRule[] }, repo: string): string[] {
+  if (!same(repo.split('/')[0] ?? '', me.login)) return [];
+  return (me.agents ?? []).filter((a) => a.repos.some((r) => same(r, repo))).map((a) => agentKey(a.login));
+}
+
+/** Whether a PR was opened by a listed agent, an App (a Bot author), in a repo listed for it and owned by the owner. */
+export const byOwnedAgent = (pr: Observed, me: { login: string; agents?: AgentRule[] }): boolean => pr.authorBot && agentsFor(me, pr.repo).includes(agentKey(pr.author));
+
 /**
  * Says why the poll would keep this PR, if at all.
- * @returns `mine`, `requested`, or `null` for a PR that is neither
+ * @returns `mine` for the owner's PR, or a listed agent's in a repo the owner owns; `requested`; or `null` for a PR that is none of these
  */
-export function roleOf(pr: Observed, me: { login: string; teams: string[] }): Role | null {
-  if (same(pr.author, me.login)) return 'mine';
+export function roleOf(pr: Observed, me: { login: string; teams: string[]; agents?: AgentRule[] }): Role | null {
+  if (same(pr.author, me.login) || byOwnedAgent(pr, me)) return 'mine';
   return requestsFor(pr, me).length > 0 ? 'requested' : null;
 }

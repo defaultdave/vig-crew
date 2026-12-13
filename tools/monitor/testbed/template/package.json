@@ -1,0 +1,10 @@
+{
+  "name": "monitor-testbed",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Scratch project for vig-crew-monitor test scenarios. Rebuilt from tools/monitor/testbed/template on every run.",
+  "scripts": {
+    "test": "node --test"
+  }
+}

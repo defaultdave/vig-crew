@@ -14,7 +14,7 @@ test('the checked-in example parses', () => {
 test('defaults fill poll and day hours', () => {
   const s = parseSettings({ who: { login: 'me' }, state: { dir: '~/somewhere' }, watch: { repos: ['a/b'] } });
   assert.equal(s.state.dir, join(homedir(), 'somewhere'));
-  assert.deepEqual([s.who.teams, s.watch.pollMinutes, s.watch.dayHours, s.watch.stalledHours, s.alerts, s.schedule, s.baseline], [[], { day: 5, night: 30 }, { start: 8, end: 19 }, 24, { idleMinutes: 15, chat: null }, { tickSeconds: 60 }, { windowDays: 28 }]);
+  assert.deepEqual([s.who.agents, s.who.teams, s.watch.pollMinutes, s.watch.dayHours, s.watch.stalledHours, s.alerts, s.schedule, s.baseline], [[], [], { day: 5, night: 30 }, { start: 8, end: 19 }, 24, { idleMinutes: 15, chat: null }, { tickSeconds: 60 }, { windowDays: 28 }]);
   assert.equal(s.agent, null);
 });
 
@@ -27,6 +27,7 @@ test('every problem is reported at once', () => {
     // A chat route must name the one adapter there is and a plain keychain item name: it reaches a command line.
     [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, alerts: { idleMinutes: 0, chat: { adapter: 'slack-webhook', keychainItem: '-w; id' } } }, [/alerts.idleMinutes/, /alerts.chat/]],
     [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, alerts: { chat: { adapter: 'email', keychainItem: 'x' } } }, [/alerts.chat/]],
+    [{ who: { login: 'Me', agents: ['bare', { login: 'x y', repos: ['me/a'] }, { login: 'bot', repos: [] }, { login: 'bot', repos: ['me/a', 'other/b'] }] }, watch: { repos: ['a/b'] } }, [/"bare" needs a login/, /"x y".*needs a login/, /"repos":\[\]\} needs repos/, /not owned by who.login/]],
     [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, schedule: { tickSeconds: 5 } }, [/schedule.tickSeconds/]],
     [{ who: { login: 'me' }, watch: { repos: ['a/b'], pollMinutes: { day: 1, night: 30 } }, schedule: { tickSeconds: 90 } }, [/schedule.tickSeconds: no longer than the shortest poll interval/]],
     [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, schedule: { tickSeconds: 60.5 } }, [/schedule.tickSeconds/]],
@@ -46,4 +47,9 @@ test('the agent section: the example parses with ~ expanded, and it can be left 
   const s = parseSettings(example);
   assert.deepEqual(s.agent, { appConfig: join(homedir(), '.config/example-agents/app.conf'), repo: 'your-org/your-app', branchPrefix: 'claude/' });
   assert.equal(parseSettings({ ...example, agent: null }).agent, null);
+});
+
+test('agent entries keep their spelling and repos, whatever the case of the owner', () => {
+  const agents = [{ login: 'app/helper', repos: ['Me/a'] }, { login: 'other[bot]', repos: ['me/a', 'me/b'] }];
+  assert.deepEqual(parseSettings({ who: { login: 'me', agents }, state: { dir: '/s' }, watch: { repos: ['a/b'] } }).who.agents, agents);
 });

@@ -1,0 +1,26 @@
+{
+  "capture": "runs",
+  "runCommands": [
+    "team",
+    "review-pr",
+    "senior",
+    "pm",
+    "foreman",
+    "team-sitter",
+    "merge-desk",
+    "overseer"
+  ],
+  "verdictRoots": [],
+  "captureKeys": false,
+  "alerts": {
+    "stuckMinutes": 10,
+    "rejectRepeat": 2,
+    "cacheHitFloor": 0.6
+  },
+  "server": {
+    "port": 4317,
+    "maxRuns": 200,
+    "idleMinutes": 30,
+    "endAfterMinutes": 240
+  }
+}

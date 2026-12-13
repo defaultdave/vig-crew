@@ -11,6 +11,8 @@ Scripts do the noticing and bookkeeping. Models are called by scripts, for named
 
 It is company agnostic: a settings file (`~/.config/vig-crew/settings.json`, see `settings.example.json`) decides what it watches and how it runs.
 
+The local monitor (a read-only dashboard of runs and agents, fed by a hook) is in `tools/monitor`; see its README.
+
 Status: early. See `docs/plan.md` for where it stands and `docs/rfc.md` for the design.
 
 ## Develop
@@ -23,7 +25,7 @@ Node 24 or later.
     npm test
     npm run names
 
-`npm run lint` is oxlint (correctness rules, warnings denied; config in `.oxlintrc.json`). CI runs the first four on every PR as one job, `check`, with the names check last.
+`npm run lint` is oxlint (correctness rules, warnings denied; config in `.oxlintrc.json`). CI runs these on every PR as one job, `check`, with the names check last. The monitor under `tools/monitor` has its own `package.json`, so CI also runs `npm ci`, `npm run typecheck` and `npm test` there (the monitor's step runs before the names check).
 
 ### Names check
 
@@ -72,7 +74,7 @@ GitHub settings are changed by the owner, not by a script here. This requires a 
 
     npm run setup
 
-Setup asks for each setting in turn: your login, teams, the repos to watch, the state folder, poll intervals, day hours, when a PR counts as stalled, when you count as away, chat, and the seconds between scheduled ticks. Press Enter to keep the answer in brackets; it starts from your settings file if there is one, and keys it does not ask about are kept. A settings file that is not valid JSON stops setup, so it is never overwritten unread. Nothing is written until every answer is in and you agree, and the old file is kept beside it as `settings.json.bak`. If the settings file is a link, the file it points to is the one written. `--settings <file>` and `--state <folder>` (or `VIG_CREW_STATE`) work as for the other commands. Last, it offers to install the schedule (below); the default is no, so the schedule is optional. Run it again any time to change an answer. To write the file by hand instead, copy `settings.example.json` to `~/.config/vig-crew/settings.json`. `gh` must be signed in as the login in that file.
+Setup asks for each setting in turn: your login, teams, coding agents, the repos to watch, the state folder, poll intervals, day hours, when a PR counts as stalled, when you count as away, chat, and the seconds between scheduled ticks. Press Enter to keep the answer in brackets; it starts from your settings file if there is one, and keys it does not ask about are kept. A settings file that is not valid JSON stops setup, so it is never overwritten unread. Nothing is written until every answer is in and you agree, and the old file is kept beside it as `settings.json.bak`. If the settings file is a link, the file it points to is the one written. `--settings <file>` and `--state <folder>` (or `VIG_CREW_STATE`) work as for the other commands. Last, it offers to install the schedule (below); the default is no, so the schedule is optional. Run it again any time to change an answer. To write the file by hand instead, copy `settings.example.json` to `~/.config/vig-crew/settings.json`. `gh` must be signed in as the login in that file.
 
     npm run poll
 

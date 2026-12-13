@@ -5,18 +5,21 @@
  * Event ids are built from the thing that changed, so running the same step
  * again gives the same ids and the log can drop what it already holds.
  */
-import { requestsFor } from './observe.ts';
+import type { AgentRule } from '../settings.ts';
+import { agentKey, byOwnedAgent, requestsFor } from './observe.ts';
 import { SNAPSHOT_VERSION } from './types.ts';
 import type { EventType, Observed, PollEvent, PrSnapshot, Role } from './types.ts';
 
 /** What a step needs besides the two snapshots. */
 export type StepContext = {
-  me: { login: string; teams: string[] };
+  me: { login: string; teams: string[]; agents?: AgentRule[] };
   /** Now, as an ISO string: stamped on events and compared with GitHub's times for `stalled`. */
   at: string;
   stalledHours: number;
   /** True on a repo's first full read, or its first after a gap: state is recorded as if first seen, and nothing fires. */
   baseline: boolean;
+  /** Agent logins (bare, lowercase) that settings added since this repo was last read: their PRs are read quietly, once. */
+  newAgents?: string[];
 };
 
 const HOUR_MS = 3_600_000;
@@ -49,8 +52,15 @@ export function step(prev: PrSnapshot | null, now: Observed, role: Role, ctx: St
   // A snapshot in an older format cannot be compared: it is replaced, silently.
   // A baseline over a stored snapshot (a repo watched again after a gap) is a first read too:
   // nothing is carried from before the gap but the counter, so nothing from the gap fires later.
-  const old = prev !== null && prev.v === SNAPSHOT_VERSION && !ctx.baseline ? prev : null;
-  const silent = ctx.baseline || (prev !== null && old === null);
+  const stale = prev !== null && prev.v !== SNAPSHOT_VERSION;
+  // A kept PR whose role changed (settings began to count it as the owner's) and an agent's PR first seen
+  // because settings just began to count that agent are read as a first read too, so what they already hold is not news.
+  const roleChanged = prev !== null && !stale && !ctx.baseline && prev.role !== role;
+  const newAgent = prev === null && role === 'mine' && byOwnedAgent(now, ctx.me) && (ctx.newAgents ?? []).includes(agentKey(now.author));
+  const old = prev !== null && !stale && !ctx.baseline && !roleChanged ? prev : null;
+  // A merge or close between two polls is still news on a role change: it is read from the stored state.
+  const was = old ?? (roleChanged ? prev : null);
+  const silent = ctx.baseline || stale || newAgent || (roleChanged && now.state === 'open');
   // The counter survives a format change, or later ids could repeat ones already in the log.
   const seq = typeof prev?.seq === 'number' ? prev.seq : 0;
 
@@ -71,7 +81,7 @@ export function step(prev: PrSnapshot | null, now: Observed, role: Role, ctx: St
   };
 
   if (now.state !== 'open') {
-    if (old?.state === 'open') fire(now.state, now.closedAt ?? String(seq));
+    if (was?.state === 'open') fire(now.state, now.closedAt ?? String(seq));
     return { next, events };
   }
 
@@ -79,7 +89,9 @@ export function step(prev: PrSnapshot | null, now: Observed, role: Role, ctx: St
   // By request, not by reviewer: a request dropped and made again between two polls is a new request.
   const before = new Set(old ? requestsFor(old, ctx.me).map((r) => r.id) : []);
   const asked = mine.filter((r) => !before.has(r.id));
-  if (role === 'requested' && asked.length > 0) {
+  // An agent's PR that asks for the owner's review is the owner's, and that request is still the news.
+  // Keyed on the kept role and the author, not on settings, so an agent removed later still alerts.
+  if ((role === 'requested' || (role === 'mine' && notMe(now.author, ctx))) && asked.length > 0) {
     fire('review_requested', asked.map((r) => r.id).join('+'), { reviewers: asked.map((r) => r.reviewer) });
   }
   if (role !== 'mine') return { next, events };
@@ -112,7 +124,7 @@ export function step(prev: PrSnapshot | null, now: Observed, role: Role, ctx: St
   }
   if (mergeable === 'conflicting' && old?.mergeable !== 'conflicting' && old?.mergeHeld !== true) fire('conflict', transition);
   if (stalledNow && old?.stalledAt !== now.updatedAt) {
-    fire('stalled', now.updatedAt, { hours: Math.floor(quietFor(now, ctx) / HOUR_MS), reviewers: now.requests.map((r) => r.reviewer) });
+    fire('stalled', now.updatedAt, { hours: Math.floor(quietFor(now, ctx) / HOUR_MS), reviewers: now.requests.filter((r) => !mine.includes(r)).map((r) => r.reviewer) });
   }
   return { next, events };
 }
