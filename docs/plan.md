@@ -2,7 +2,7 @@
 
 The RFC (`docs/rfc.md`) owns what and why. This owns how and when. Each step has a gate; no step starts past an open gate. A step that calls a model, runs unattended or moves private material into this repo also has a stop rule: a bar that, when hit, stops the work until the cause is fixed. Numbers marked (start) are guesses to calibrate.
 
-**Now:** steps 0 and 1 are done. The step 1 live run (2026-12-13) read 7 of the owner's repos, kept 5 PRs that match the GitHub pages field by field, and a second run fired nothing new. Step 2 has started: the desk and Mac notifications are merged, chat when away and the schedule are merged, and setup (a questionnaire that writes settings and offers to install the schedule) is built. Setup (`npm run setup`) is merged too. Next, in a fresh session: remove the "work machine" references, install the schedule through setup (approved), start the 5 working days the gate needs, and build piece 4, the baseline. The pick-up table below says where each stands.
+**Now:** steps 0 and 1 are done. The step 1 live run (2026-12-13) read 7 of the owner's repos, kept 5 PRs that match the GitHub pages field by field, and a second run fired nothing new. Step 2 has started: the desk and Mac notifications are merged, chat when away, the schedule, and setup (`npm run setup`, a questionnaire that writes settings and offers to install the schedule) are merged. Next, in a fresh session: remove the "work machine" references, install the schedule through setup (approved), start the 5 working days the gate needs, and build piece 4, the baseline. The pick-up table below says where each stands.
 
 Pick up here:
 
