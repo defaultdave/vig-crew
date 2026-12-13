@@ -67,7 +67,7 @@ GitHub settings are changed by the owner, not by a script here. This requires a 
           "type": "required_status_checks",
           "parameters": {
             "strict_required_status_checks_policy": false,
-            "required_status_checks": [{ "context": "check" }]
+            "required_status_checks": [{ "context": "check (ubuntu-latest)" }, { "context": "check (macos-latest)" }, { "context": "analyze (javascript-typescript)" }, { "context": "dependency-review" }]
           }
         }
       ]
