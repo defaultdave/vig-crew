@@ -80,3 +80,29 @@ test('serves runs, streams new events, and refuses other hosts', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a verdict link that is a symlink out of .team-verdicts is refused', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crewmon-srv-'));
+  const vdir = path.join(dir, 'repo', '.team-verdicts');
+  fs.mkdirSync(vdir, { recursive: true });
+  const outside = path.join(dir, 'private-notes.md');
+  fs.writeFileSync(outside, 'SECRET\n');
+  const good = path.join(vdir, 'qa.md');
+  fs.writeFileSync(good, 'QA_VERDICT=PASS\n');
+  const escape = path.join(vdir, 'escape.md');
+  fs.symlinkSync(outside, escape);
+  const refs = [good, escape];
+  fs.writeFileSync(path.join(dir, `${RUN}.jsonl`), event(0, { type: 'run_start', summary: '/review-pr x' }) + refs.map((r, i) => event(i + 1, { type: 'gate_pass', agent: 'qa', verdict_ref: r })).join(''));
+  const srv = await startServer({
+    config: { port: 0, maxRuns: 10, idleMinutes: 30, endAfterMinutes: 240, eventsDir: dir, alerts: { stuckMinutes: 10, rejectRepeat: 2, cacheHitFloor: 0.6 } },
+    watcher: false,
+    poll: false,
+  });
+  try {
+    const cases: [string, string, number][] = [['regular verdict file', good, 200], ['symlink to a file outside', escape, 404]];
+    for (const [name, p, want] of cases) assert.equal((await get(srv.port, `/api/verdict?path=${encodeURIComponent(p)}`)).status, want, name);
+  } finally {
+    await srv.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

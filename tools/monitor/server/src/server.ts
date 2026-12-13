@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
-import { redact } from '../../emit/lib.mjs';
+import { isVerdictPath, redact } from '../../emit/lib.mjs';
 import { HOST, TOOL_DIR, type ServerConfig } from './config.ts';
 import { BASE_HEADERS, allowedHost, allowedOrigin, sendError, sendFile, sendJson, staticPath } from './http.ts';
 import { asEvent, createStore, type Store } from './runs.ts';
@@ -118,13 +118,17 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
 
   const serveVerdict = (res: http.ServerResponse, p: string | null): void => {
     if (!p || !store.knowsVerdict(p)) return sendError(res, 404, 'unknown verdict path');
+    // Resolve symlinks first: the real file must itself be a regular file under a real `.team-verdicts` folder.
+    let real: string;
     let st: fs.Stats;
     try {
-      st = fs.statSync(p);
+      real = fs.realpathSync(p);
+      st = fs.statSync(real);
     } catch {
       return sendError(res, 404, 'verdict file no longer exists');
     }
-    const fd = fs.openSync(p, 'r');
+    if (!st.isFile() || !isVerdictPath(real)) return sendError(res, 404, 'unknown verdict path');
+    const fd = fs.openSync(real, 'r');
     try {
       const buf = Buffer.alloc(Math.min(st.size, VERDICT_MAX_BYTES));
       fs.readSync(fd, buf, 0, buf.length, 0);
