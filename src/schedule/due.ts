@@ -4,8 +4,8 @@
  */
 import type { Settings } from '../settings.ts';
 
-/** A minute's grace, so a tick that fires a little early still counts as on time. */
-const EARLY_MS = 30_000;
+/** Grace for a tick that fires a little early: half a tick, at most 30 seconds, so a short tick cannot poll early. */
+const graceMs = (tickSeconds: number): number => Math.min(30_000, (tickSeconds * 1000) / 2);
 const MINUTE_MS = 60_000;
 
 /** The poll interval in minutes at this local time: day hours use `pollMinutes.day`, the rest `night`. */
@@ -18,10 +18,10 @@ export function intervalMinutes(now: Date, watch: Settings['watch']): number {
  * Whether a poll is due: none yet, the interval has passed since the last one, or the last one
  * is stamped after now (the clock was set back), so polling never waits on a clock that jumped.
  */
-export function isDue(lastPoll: Date | null, now: Date, minutes: number): boolean {
+export function isDue(lastPoll: Date | null, now: Date, minutes: number, tickSeconds: number): boolean {
   if (lastPoll === null) return true;
   const gap = now.getTime() - lastPoll.getTime();
-  return gap < 0 || gap >= minutes * MINUTE_MS - EARLY_MS;
+  return gap < 0 || gap >= minutes * MINUTE_MS - graceMs(tickSeconds);
 }
 
 /**

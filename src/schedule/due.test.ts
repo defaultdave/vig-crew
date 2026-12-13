@@ -20,7 +20,9 @@ test('a poll is due on the first tick, and once its interval has passed, give or
     [at(9), at(9, 5), true],
     [at(9, 30), at(9), true],
   ];
-  for (const [last, now, due] of rows) assert.equal(isDue(last, now, 5), due, `${last} -> ${now}`);
+  for (const [last, now, due] of rows) assert.equal(isDue(last, now, 5, 60), due, `${last} -> ${now}`);
+  // A 10-second tick gets 5 seconds of grace, not 30: a 1-minute poll does not run at 30 seconds.
+  assert.deepEqual([isDue(at(9), new Date(at(9).getTime() + 30_000), 1, 10), isDue(at(9), new Date(at(9).getTime() + 55_000), 1, 10)], [false, true]);
 });
 
 test('a gap longer than twice the interval is a missed window, and the switch between night and day is not', () => {

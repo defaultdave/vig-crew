@@ -28,5 +28,8 @@
       "adapter": "slack-webhook",
       "keychainItem": "vig-crew-chat"
     }
+  },
+  "schedule": {
+    "tickSeconds": 60
   }
 }
