@@ -28,3 +28,7 @@ Copy `settings.example.json` to `~/.config/vig-crew/settings.json` and fill it i
     npm run poll
 
 One poll: it reads the open PRs of the watched repos, keeps a snapshot of yours and of those asking for your review in the state folder you named in settings (`state.dir`), and appends what changed to `events.jsonl` there. The first poll of a repo records state and fires nothing. It exits 1 when a repo could not be read, and says why in `runs.jsonl`. To point it elsewhere: `npm run poll -- --settings <file> --state <folder>`.
+
+    npm run notify
+
+Run after a poll. It sends one macOS notification for what is new and worth one (failed checks, change requests, approvals, review requests, conflicts, comments by people, a poll that could not run), and redraws `desk.md` in the state folder: what finished since last evening, what waits on you now, decisions, and a detail block that says what did not run and when the last good poll was. Its first run only records what is already there. It takes the same `--settings` and `--state` options.

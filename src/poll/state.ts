@@ -1,6 +1,7 @@
 /**
- * Everything the poll writes, in one place (RFC 5.3). Files only; no other
- * module touches the state folder.
+ * Everything the lanes read and write in the state folder, in one place (RFC 5.3).
+ * Files only; no other module touches the state folder. The poll writes the
+ * logs and snapshots; notify only reads them, and writes `desk.md` and `notify.json`.
  *
  * Order matters. A repo's events, its next snapshots and its first-read mark
  * are first written together to a journal (`pending.json`). Then the events are
@@ -14,7 +15,8 @@
  */
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { PollEvent, PollState, PrSnapshot, RunRecord } from './types.ts';
+import { EVENT_TYPES } from './types.ts';
+import type { EventType, PollEvent, PollState, PrSnapshot, RunRecord } from './types.ts';
 
 const SEGMENT = /^[\w.-]+$/;
 
@@ -197,4 +199,51 @@ export function readPending(stateDir: string): Pending | 'broken' | null {
 export function clearPending(stateDir: string): void {
   rmSync(join(stateDir, PENDING), { force: true });
   syncDir(stateDir);
+}
+
+const isEvent = (v: Record<string, unknown>): boolean =>
+  typeof v.id === 'string' && typeof v.at === 'string' && typeof v.repo === 'string' && EVENT_TYPES.includes(v.type as EventType) && isRecord(v.detail);
+const isRun = (v: Record<string, unknown>): boolean => typeof v.lane === 'string' && typeof v.at === 'string' && (v.result === 'ok' || v.result === 'could_not_run');
+
+/** Every whole event in the log, oldest first. Read only: a last line cut short is skipped here and repaired by the poll. */
+export function readEvents(stateDir: string): PollEvent[] {
+  return readLog(join(stateDir, 'events.jsonl')).lines.filter(isEvent) as PollEvent[]; // shape checked by isEvent
+}
+
+/** Every whole run line, oldest first. Read only, as {@link readEvents}. */
+export function readRuns(stateDir: string): RunRecord[] {
+  return readLog(join(stateDir, 'runs.jsonl')).lines.filter(isRun) as RunRecord[]; // shape checked by isRun
+}
+
+/** What notify remembers between runs. */
+export type NotifyState = {
+  /** Ids of events notify has dealt with: alerted, or held for the desk only. */
+  handled: string[];
+  /** The Mac notification that last failed and since when, or `null` once one gets through. */
+  failure: { message: string; since: string } | null;
+  /** Ids of events whose notification failed: sent again with the next run's. */
+  unsent: string[];
+};
+
+const NOTIFY = 'notify.json';
+
+/** Notify's memory, or `null` if it has never run, or its file is unreadable: then the next run is a baseline. */
+export function readNotifyState(stateDir: string): NotifyState | null {
+  const raw = readJson(join(stateDir, NOTIFY));
+  if (!isRecord(raw) || !Array.isArray(raw.handled) || !raw.handled.every((h) => typeof h === 'string')) return null;
+  const f = raw.failure;
+  const failure = isRecord(f) && typeof f.message === 'string' && typeof f.since === 'string' ? { message: f.message, since: f.since } : null;
+  // `unsent` came after the first notify.json files: one written before it has nothing waiting.
+  const unsent = Array.isArray(raw.unsent) ? raw.unsent.filter((u): u is string => typeof u === 'string') : [];
+  return { handled: raw.handled, failure, unsent };
+}
+
+/** Replaces `notify.json` whole. */
+export function writeNotifyState(stateDir: string, state: NotifyState): void {
+  writeWhole(join(stateDir, NOTIFY), state);
+}
+
+/** Replaces `desk.md` whole, so the owner never opens one half written. */
+export function writeDesk(stateDir: string, text: string): void {
+  replaceFile(join(stateDir, 'desk.md'), text);
 }

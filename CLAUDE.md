@@ -23,3 +23,4 @@ One home for a whole ecosystem of agent work: the crew of agents, skills, workfl
 - `npm test`: unit tests
 - `npm run check`: type check
 - `npm run poll`: one poll of the watched repos (`npm run poll -- --settings <file> --state <folder>`)
+- `npm run notify`: alert what is new since the last run and redraw `desk.md` (same options)
