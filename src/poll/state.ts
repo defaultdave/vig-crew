@@ -96,10 +96,12 @@ export function writeSnapshot(stateDir: string, snapshot: PrSnapshot): void {
 /** What the poll remembers about repos between runs. */
 export function readPollState(stateDir: string): PollState {
   const raw = readJson(join(stateDir, 'poll.json'));
-  if (!isRecord(raw) || !isRecord(raw.firstRead) || !isRecord(raw.outages)) return { firstRead: {}, away: {}, outages: {} };
+  if (!isRecord(raw) || !isRecord(raw.firstRead) || !isRecord(raw.outages)) return { firstRead: {}, away: {}, outages: {}, agents: {} };
   // `away` came after the first poll.json files: one written before it has no repo away.
   const away = isRecord(raw.away) ? raw.away : {};
-  return { firstRead: raw.firstRead, away, outages: raw.outages } as PollState; // written only by writePollState below
+  // `agents` came later still: one written before it counts as none.
+  const agents = isRecord(raw.agents) ? raw.agents : {};
+  return { firstRead: raw.firstRead, away, outages: raw.outages, agents } as PollState; // written only by writePollState below
 }
 
 export function writePollState(stateDir: string, state: PollState): void {
@@ -173,7 +175,14 @@ export function appendRun(stateDir: string, run: RunRecord): number {
 }
 
 /** One repo's read, written whole before any of it is applied. */
-export type Pending = { repo: string; at: string; events: PollEvent[]; next: PrSnapshot[] };
+export type Pending = {
+  repo: string;
+  at: string;
+  events: PollEvent[];
+  next: PrSnapshot[];
+  /** The agent logins this read used; absent in a journal written before they were kept. */
+  agents?: string[];
+};
 
 const PENDING = 'pending.json';
 

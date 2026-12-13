@@ -12,7 +12,7 @@
  */
 import type { Settings } from '../settings.ts';
 import { waiting } from '../poll/events.ts';
-import { requestsFor } from '../poll/observe.ts';
+import { byOwnedAgent, requestsFor } from '../poll/observe.ts';
 import type { NotifyState } from '../poll/state.ts';
 import type { PollEvent, PollState, PrSnapshot, RunRecord } from '../poll/types.ts';
 import { LABEL, plain, subject } from './alerts.ts';
@@ -94,7 +94,8 @@ const commentLine = (pr: PrSnapshot, said: PrSnapshot['comments']): string => {
 /** What stands on one open PR, as to-do lines. */
 function todoOf(pr: PrSnapshot, me: Settings['who']): string[] {
   if (pr.role === 'requested') return requestsFor(pr, me).length > 0 ? [`${LABEL.review_requested}: ${prLink(pr)}`] : [];
-  const lines: string[] = [];
+  // An agent's PR that asks for the owner's review is the owner's, and the request is still what to act on.
+  const lines: string[] = byOwnedAgent(pr, me) && requestsFor(pr, me).length > 0 ? [`${LABEL.review_requested}: ${prLink(pr)}`] : [];
   if (pr.ci.state === 'failure') lines.push(`${LABEL.ci_failed}: ${prLink(pr)}`);
   if (pr.decision === 'changes_requested') lines.push(`${LABEL.changes_requested}: ${prLink(pr)}`);
   if (pr.mergeable === 'conflicting') lines.push(`${LABEL.conflict}: ${prLink(pr)}`);

@@ -1,8 +1,9 @@
 /** Hand-written test data with made-up names. No recorded response is ever committed (public repo). */
+import type { AgentRule } from '../settings.ts';
 import type { Observed, PrSnapshot } from './types.ts';
 import { SNAPSHOT_VERSION } from './types.ts';
 
-export const ME = { login: 'owner-login', teams: ['example-org/web'] };
+export const ME = { login: 'owner-login', teams: ['example-org/web'], agents: [] as AgentRule[] };
 export const REPO = 'example-org/app';
 export const T0 = '2026-01-05T09:00:00Z';
 
@@ -49,6 +50,7 @@ export function observed(over: Partial<Observed> = {}): Observed {
     title: 'Fix date picker overflow',
     url: 'https://example.test/example-org/app/pull/1',
     author: ME.login,
+    authorBot: false,
     state: 'open',
     isDraft: false,
     createdAt: T0,

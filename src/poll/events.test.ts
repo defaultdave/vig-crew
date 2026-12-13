@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { step } from './events.ts';
+import type { AgentRule } from '../settings.ts';
+import { roleOf } from './observe.ts';
 import type { StepContext } from './events.ts';
 import { ME, T0, observed, snapshot } from './fixtures.ts';
 import { EVENT_TYPES } from './types.ts';
@@ -100,4 +102,41 @@ test('a comment event says whether only bots spoke', () => {
 test('the same step run twice gives the same event ids', () => {
   const args = [snapshot(), observed({ updatedAt: LATER, ci: { state: 'failure', failing: ['check'] }, reviews: [review('R_1', 'CHANGES_REQUESTED')] }), 'mine', ctx()] as const;
   assert.deepEqual(step(...args).events.map((e) => e.id), step(...args).events.map((e) => e.id));
+});
+
+test("an agent is the owner's under any spelling of its login, in a listed repo only, and a human stranger is unchanged", () => {
+  const bot = { author: 'my-agents', authorBot: true, repo: `${ME.login}/app` };
+  const rule = (login: string, ...repos: string[]) => [{ login, repos: repos.length ? repos : [`${ME.login}/app`] }];
+  const rows: [string, AgentRule[], Partial<Observed>, Role | null][] = [
+    ['bare slug', rule('my-agents'), bot, 'mine'],
+    ['as gh shows it', rule('app/my-agents'), bot, 'mine'],
+    ['as REST gives it', rule('My-Agents[bot]'), bot, 'mine'],
+    ['repo A is listed', rule('my-agents', `${ME.login}/a`, `${ME.login}/b`), { ...bot, repo: `${ME.login}/A` }, 'mine'],
+    ['an owned repo B that is not listed', rule('my-agents', `${ME.login}/a`), { ...bot, repo: `${ME.login}/b` }, null],
+    ["another owner's repo, even when listed", rule('my-agents', 'example-org/app'), { ...bot, repo: 'example-org/app' }, null],
+    ['an author that is not a Bot', rule('my-agents'), { ...bot, authorBot: false }, null],
+    ['a human who is not the owner', rule('my-agents'), { author: 'someone-else' }, null],
+    ['a human who asks for review', rule('my-agents'), { author: 'someone-else', requests: [askMe] }, 'requested'],
+  ];
+  for (const [name, agents, over, want] of rows) assert.equal(roleOf(observed(over), { ...ME, agents }), want, name);
+});
+
+test("an agent's PR that asks for the owner's review fires it, and a stall names no nudge for the owner", () => {
+  const me = { ...ME, agents: [{ login: 'my-agents', repos: [`${ME.login}/app`] }] };
+  const agentPr = { author: 'my-agents', authorBot: true, repo: `${ME.login}/app` };
+  const asked = observed({ ...agentPr, requests: [askMe, askOther] });
+  const asks = step(snapshot({ ...agentPr }), asked, 'mine', ctx({ me }));
+  assert.deepEqual(asks.events.map((e) => e.type), ['review_requested']);
+  const stalled = step(snapshot({ ...agentPr, requests: [askMe, askOther] }), observed({ ...asked, updatedAt: T0 }), 'mine', ctx({ me, at: '2026-01-07T10:00:00Z' }));
+  assert.deepEqual(stalled.events.map((e) => [e.type, e.detail.reviewers]), [['stalled', ['reviewer-a']]]);
+});
+
+test('a role change is read quietly, carries nothing but the counter, and still reports a merge or close', () => {
+  const before = snapshot({ ...theirs, role: 'requested', requests: [askMe], ci: { state: 'pending', failing: [] }, ciSettled: 'failure', seq: 4 });
+  const quiet = step(before, observed({ ...theirs, requests: [askMe], ci: { state: 'pending', failing: [] } }), 'mine', ctx());
+  assert.deepEqual([quiet.events.length, quiet.next.ciSettled, quiet.next.seq], [0, null, 5]);
+  assert.deepEqual(step(quiet.next, observed({ ...theirs, requests: [askMe] }), 'mine', ctx()).events.map((e) => e.type), [], 'no ci_passed for a failure never reported');
+  for (const state of ['merged', 'closed'] as const) {
+    assert.deepEqual(step(before, observed({ ...theirs, state, closedAt: LATER }), 'mine', ctx()).events.map((e) => e.type), [state], state);
+  }
 });
