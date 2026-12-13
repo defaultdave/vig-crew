@@ -24,6 +24,11 @@ export type Question = {
    * @throws with a message for the owner when the answer cannot be used
    */
   apply: (draft: Draft, answer: string) => Draft;
+  /**
+   * Checks an answer kept with Enter against the rest of the draft, which may have changed since it was given.
+   * @throws with a message for the owner when the kept answer no longer fits
+   */
+  check?: (draft: Draft) => void;
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -118,6 +123,15 @@ const count = (path: string[], prompt: string, help: string, fallback: number, m
   apply: (d, a) => setIn(d, path, parseCount(a, min, whole)),
 });
 
+const agentRepos = (rules: unknown): string[] => (Array.isArray(rules) ? rules.filter(isRecord).flatMap((a) => (Array.isArray(a.repos) ? a.repos.filter((r): r is string => typeof r === 'string') : [])) : []);
+
+/** @throws when a repo is not owned by the draft's login */
+function ownedBy(d: Draft, repos: string[]): void {
+  const login = text(getIn(d, ['who', 'login']), '').toLowerCase();
+  const foreign = repos.filter((r) => r.split('/')[0]?.toLowerCase() !== login);
+  if (foreign.length > 0) throw new Error(`${foreign.join(', ')}: not owned by ${login || 'your login'}`);
+}
+
 /** Every question, in the order asked. */
 export const QUESTIONS: Question[] = [
   {
@@ -148,11 +162,11 @@ export const QUESTIONS: Question[] = [
     },
     apply: (d, a) => {
       const rules = parseList(a).map(agentRule);
-      const login = text(getIn(d, ['who', 'login']), '').toLowerCase();
-      const foreign = rules.flatMap((r) => r.repos).filter((r) => r.split('/')[0]?.toLowerCase() !== login);
-      if (foreign.length > 0) throw new Error(`${foreign.join(', ')}: not owned by ${login || 'your login'}`);
+      ownedBy(d, rules.flatMap((r) => r.repos));
       return setIn(d, ['who', 'agents'], rules);
     },
+    // The login is asked first and may have changed since the agents were written.
+    check: (d) => ownedBy(d, agentRepos(getIn(d, ['who', 'agents']))),
   },
   {
     path: ['watch', 'repos'],

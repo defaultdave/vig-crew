@@ -90,7 +90,8 @@ export function step(prev: PrSnapshot | null, now: Observed, role: Role, ctx: St
   const before = new Set(old ? requestsFor(old, ctx.me).map((r) => r.id) : []);
   const asked = mine.filter((r) => !before.has(r.id));
   // An agent's PR that asks for the owner's review is the owner's, and that request is still the news.
-  if ((role === 'requested' || byOwnedAgent(now, ctx.me)) && asked.length > 0) {
+  // Keyed on the kept role and the author, not on settings, so an agent removed later still alerts.
+  if ((role === 'requested' || (role === 'mine' && notMe(now.author, ctx))) && asked.length > 0) {
     fire('review_requested', asked.map((r) => r.id).join('+'), { reviewers: asked.map((r) => r.reviewer) });
   }
   if (role !== 'mine') return { next, events };

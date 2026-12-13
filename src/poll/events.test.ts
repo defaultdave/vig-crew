@@ -140,3 +140,11 @@ test('a role change is read quietly, carries nothing but the counter, and still 
     assert.deepEqual(step(before, observed({ ...theirs, state, closedAt: LATER }), 'mine', ctx()).events.map((e) => e.type), [state], state);
   }
 });
+
+test("a kept agent PR asks for the owner's review whether or not settings still list the agent", () => {
+  const agentPr = { author: 'my-agents', authorBot: true, repo: `${ME.login}/app` };
+  const asked = observed({ ...agentPr, requests: [askMe] });
+  const kinds = (role: Role, who: string) => step(snapshot({ ...agentPr, role, author: who }), observed({ ...asked, author: who }), role, ctx({ me: { ...ME, agents: [] } })).events.map((e) => e.type);
+  assert.deepEqual(kinds('mine', 'my-agents'), ['review_requested'], 'agent removed from settings');
+  assert.deepEqual(kinds('mine', ME.login), [], "the owner's own PR asks no one but others");
+});

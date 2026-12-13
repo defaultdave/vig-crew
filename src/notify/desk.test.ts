@@ -95,4 +95,6 @@ test("an agent's PR that asks for the owner's review is on the desk as a review 
   const asked = snapshot({ ...agentPr, requests: [{ id: 'RR_2', reviewer: ME.login, kind: 'user' }] });
   assert.match(section(desk({ settings, snapshots: [asked] }), 'To do'), /- Review requested: /);
   assert.match(section(desk({ settings, snapshots: [snapshot({ ...agentPr })] }), 'To do'), /Nothing waiting/);
+  const removed = parseSettings({ who: ME, state: { dir: '/state' }, watch: { repos: [repo] } });
+  assert.match(section(desk({ settings: removed, snapshots: [asked] }), 'To do'), /- Review requested: /, 'agent removed from settings');
 });

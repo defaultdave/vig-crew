@@ -83,3 +83,16 @@ test('setup says which state folder the job would use, and that a running schedu
   assert.ok(h.said.some((l) => /reads settings on every tick/.test(l)));
   assert.ok(h.said.some((l) => /keep its state in .*vig-crew-state, from settings/.test(l)));
 });
+
+test('a login changed after agents were written is caught at Enter on the agents question, not at the end', async () => {
+  const keep = keepAll();
+  const loginAt = QUESTIONS.findIndex((q) => q.prompt.startsWith('Your GitHub login'));
+  const agentsAt = QUESTIONS.findIndex((q) => q.prompt.startsWith('Coding agents'));
+  const answers = [...keep.slice(0, agentsAt), '', 'bot@me2/app', ...keep.slice(agentsAt + 1), '', ''];
+  answers[loginAt] = 'me2';
+  const h = harness(answers);
+  const start = { who: { login: 'me', agents: [{ login: 'bot', repos: ['me/app'] }] }, watch: { repos: ['o/r'] } };
+  assert.equal(await h.run(start), 'written');
+  assert.match(h.said.join('\n'), /me\/app: not owned by me2/);
+  assert.deepEqual((JSON.parse(h.written[0] ?? '{}') as { who: { agents: unknown } }).who.agents, [{ login: 'bot', repos: ['me2/app'] }]);
+});
