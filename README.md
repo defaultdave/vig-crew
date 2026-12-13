@@ -116,6 +116,13 @@ This writes a launchd job (`~/Library/LaunchAgents/vig-crew.tick.plist`) that st
 
 ### Agents as an App
 
+#### Publish routes
+
+Working through the App is optional, and decided per repo. `npm run route -- <owner/name>` prints the route for a repo and how to publish on it.
+
+- **`app`**: the repo is in `agent.repos`. Agents publish through the installed `agent-git`, as the App, and you approve on GitHub. This suits your own repos, where nobody else approves.
+- **`owner`**: every other repo, and every repo when `agent` is `null`. Agents never hold your GitHub credentials and never push or post there. They prepare a local branch under the agent prefix (default `agent/`) and write the PR title and body into the outbox; you publish under your own name, or a Claude session does once you say OK to that item. Teammates review as usual. This suits team repos, where you cannot install an App. `agent-git` still refuses any repo outside `agent.repos`.
+
 Agents never use your login. They push branches and open or edit PRs as a GitHub App you own, so you can approve what they open and the App's permissions bound what they can do. Settings name the App's config file, a default repo, and optionally an allowlist of more repos; each token is scoped to the one repo a call names:
 
     "agent": { "appConfig": "~/.config/example-agents/app.conf", "repo": "you/your-app", "repos": ["you/bed-mine", "you/bed-theirs"] }
