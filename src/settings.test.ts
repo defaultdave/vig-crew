@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { parseSettings } from './settings.ts';
+import { parseSettings, publishRoute } from './settings.ts';
 
 const example = JSON.parse(readFileSync(new URL('../settings.example.json', import.meta.url), 'utf8'));
 
@@ -98,4 +98,17 @@ test('testbed: two repos, both allowed for the agent and watched, one the App co
     [{ agent: null }, { mine: 'me/mine', theirs: 'me/theirs' }, /testbed: needs the "agent" section/],
   ];
   for (const [over, testbed, re] of cases) assert.throws(() => parseSettings(bed(over, testbed)), re, JSON.stringify(testbed));
+});
+
+test('publishRoute: the App route only for a repo in agent.repos', () => {
+  const base = { who: { login: 'me' }, state: { dir: '~/s' }, watch: { repos: ['me/a'] } };
+  const withApp = parseSettings({ ...base, agent: { appConfig: '~/app.conf', repo: 'me/a', repos: ['me/b'] } });
+  const cases: [string, ReturnType<typeof parseSettings>, string, 'app' | 'owner'][] = [
+    ['no agent section', parseSettings(base), 'me/a', 'owner'],
+    ['the default repo', withApp, 'me/a', 'app'],
+    ['a listed repo', withApp, 'me/b', 'app'],
+    ['a listed repo, other case', withApp, 'Me/B', 'app'],
+    ['an unlisted repo', withApp, 'team/c', 'owner'],
+  ];
+  for (const [name, settings, repo, want] of cases) assert.equal(publishRoute(settings, repo), want, name);
 });

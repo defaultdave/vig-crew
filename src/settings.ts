@@ -38,7 +38,7 @@ export type Settings = {
     /** Days a run looks back from its end date when no start date is given. */
     windowDays: number;
   };
-  /** The agents' own GitHub identity (a GitHub App). `null` when not set up; `agent-git` then refuses to run. */
+  /** The agents' own GitHub identity (a GitHub App). `null` when not set up: `agent-git` then refuses to run, and every repo takes the `owner` publish route (see `publishRoute`). */
   agent: {
     /** The App's KEY=VALUE config file, kept outside the repo and outside the agent sandbox. */
     appConfig: string;
@@ -83,6 +83,16 @@ const expand = (path: string): string => resolve(path === '~' || path.startsWith
 
 const agentKey = (login: string): string => login.toLowerCase().replace(/^app\//, '').replace(/\[bot\]$/, '');
 const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/** How agents publish to a repo: `app` through agent-git, as the App, or `owner`: a local branch and a drafted PR the owner publishes. */
+export type PublishRoute = 'app' | 'owner';
+
+/** `app` only for a repo in `agent.repos` (case ignored); every other repo, and every repo when `agent` is null, is `owner`. */
+export const publishRoute = (settings: Pick<Settings, 'agent'>, repo: string): PublishRoute =>
+  settings.agent?.repos.some((r) => sameName(r, repo)) ? 'app' : 'owner';
+
+/** Whether `repo` is shaped like "owner/name". */
+export const isRepoName = isName;
 
 /** `agent.repo` first, then `agent.repos` without repeats. Each extra repo must be "owner/name" and owned by the owner. */
 function agentRepoList(agent: Partial<NonNullable<Settings['agent']>> | null, owner: string, errors: string[]): string[] {

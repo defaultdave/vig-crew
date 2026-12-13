@@ -218,7 +218,7 @@ A ruleset on `main` requires a PR and a passing `check`. GitHub settings are the
 ## 6. Stack
 
 - TypeScript on Node 24 or later (CI runs 25), run directly with type stripping, no build step. `node --test` for tests. `tsc --noEmit` for types.
-- `gh` for GitHub. No token handling in our code, with one exception: `agent-git` (section 7) mints a one-repo App token per call so agents act as the App, not as you. It acts only on the repos in the settings allowlist (`agent.repo` and `agent.repos`; the extra ones are owned by you and share `agent.repo`'s owner, and the App's one installation must cover all of them). It closes only PRs the App opened, deletes any branch under the agent prefix that is not the default branch unless an open PR with it as head or base was not opened by the App (both lists read in full), or the repo is a fork or has forks, and reviews with a comment or a request for changes, never an approval (README, "Agents as an App").
+- `gh` for GitHub. No token handling in our code, with one exception: `agent-git` (section 7) mints a one-repo App token per call so agents act as the App, not as you, in the repos listed in `agent.repos`. The App is optional and per repo: in any other repo, and in all of them when `agent` is null, agents never publish; they leave a local branch and a PR draft in the outbox and the owner publishes (README, "Publish routes"). It acts only on the repos in the settings allowlist (`agent.repo` and `agent.repos`; the extra ones are owned by you and share `agent.repo`'s owner, and the App's one installation must cover all of them). It closes only PRs the App opened, deletes any branch under the agent prefix that is not the default branch unless an open PR with it as head or base was not opened by the App (both lists read in full), or the repo is a fork or has forks, and reviews with a comment or a request for changes, never an approval (README, "Agents as an App").
 - Playwright for the proof lane.
 - `launchd` for scheduling, `osascript` for notifications. The job is optional: `npm run setup` asks for every setting, writes the settings file, and offers to install it, with no as the default.
 - `claude -p` for every model call, through one wrapper: one item and one short foreground call per step, state in files, no step waiting on a background agent.
@@ -228,7 +228,7 @@ A ruleset on `main` requires a PR and a passing `check`. GitHub settings are the
 | Option | Why not |
 |---|---|
 | Bash and jq, like the work kit | Fine for guards; poor for snapshot diffs and priority rules |
-| A GitHub App or webhook server | Needs org admin rights and a public endpoint; polling needs neither. A webhook server stays rejected. An App is adopted for agent identity only: one repo-scoped, per-call token, so agents never use the owner's login (issue 60) |
+| A GitHub App or webhook server | Needs org admin rights and a public endpoint; polling needs neither. A webhook server stays rejected. An App is adopted for agent identity only, and only in repos listed in `agent.repos` (optional, per repo; team repos where the owner cannot install an App take the owner route): one repo-scoped, per-call token, so agents never use the owner's login (issue 60) |
 | GitHub notifications API as the source | Misses CI changes, mixes in noise; may be used as a hint later |
 | An agent that watches in a loop | The research's own finding: chats are the biggest cost and the main source of bookkeeping errors |
 | Recording proof by hand with a screen recorder | The status quo this replaces |

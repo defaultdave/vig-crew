@@ -161,6 +161,13 @@ What it guarantees:
 
 **The signing key** lives outside the repo and cannot be read inside the agent sandbox. That is why the installed `agent-git` is an approved command and runs outside it.
 
+#### Publish routes
+
+Working through the App is optional, and decided per repo. `npm run route -- <owner/name>` prints the route for a repo and how to publish on it.
+
+- **`app`**: the repo is in `agent.repos`. Agents publish through the installed `agent-git`, as the App, and you approve on GitHub. This suits your own repos, where nobody else approves.
+- **`owner`**: every other repo, and every repo when `agent` is `null`. Agents never hold your GitHub credentials and never push or post there. They prepare a local branch under the agent prefix (default `agent/`) and write the PR title and body into the outbox; you publish under your own name, or a Claude session does once you say OK to that item. Teammates review as usual. This suits team repos, where you cannot install an App. `agent-git` still refuses any repo outside `agent.repos`.
+
 ### Test bed
 
 `npm run testbed` raises scripted cases in two watched test-bed repos, so the desk, alerts and the stalled rule are checked against real GitHub. It acts only through the installed `agent-git`, as the App; your own `gh` is used to read (a clone, the workflow files, open PRs and branches) and a guard in the script refuses any other `gh` call. Settings name the repos:
