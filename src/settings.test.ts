@@ -34,6 +34,7 @@ test('every problem is reported at once', () => {
     [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, baseline: { windowDays: 2.5 } }, [/baseline.windowDays/]],
     [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, agent: { repo: 'a/b' } }, [/agent/]],
     [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, agent: { appConfig: '~/x', repo: 'not a repo' } }, [/agent/]],
+    [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, agent: { appConfig: '~/x', repo: 'a/b', branchPrefix: 'claude' } }, [/branchPrefix/]],
     [{ who: { login: 'me', teams: [['o/t']] }, watch: { repos: [['a/b']], pollMinutes: { day: '5', night: 5 }, dayHours: { start: [8], end: 19 }, stalledHours: true } }, [/who.teams/, /watch.repos/, /pollMinutes/, /dayHours/, /stalledHours/]],
   ];
   for (const [input, patterns] of cases) {
@@ -43,6 +44,6 @@ test('every problem is reported at once', () => {
 
 test('the agent section: the example parses with ~ expanded, and it can be left out', () => {
   const s = parseSettings(example);
-  assert.deepEqual(s.agent, { appConfig: join(homedir(), '.config/example-agents/app.conf'), repo: 'your-org/your-app' });
+  assert.deepEqual(s.agent, { appConfig: join(homedir(), '.config/example-agents/app.conf'), repo: 'your-org/your-app', branchPrefix: 'claude/' });
   assert.equal(parseSettings({ ...example, agent: null }).agent, null);
 });

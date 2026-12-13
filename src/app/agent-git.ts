@@ -1,25 +1,26 @@
 /**
  * The agents' only route to GitHub: every call is made as the agents' App, never as the owner.
  *
- *   agent-git push <branch> --repo-dir <worktree>
- *   agent-git pr <base> <title> --repo-dir <worktree> --body-file <file>
- *   agent-git pr-body <number> --body-file <file>
- *   agent-git issue-comment <number> --body-file <file>
+ *   agent-git push <branch> --bundle <name>
+ *   agent-git pr <base> <title> --head <branch> --body-file <name>
+ *   agent-git pr-body <number> --body-file <name>
+ *   agent-git issue-comment <number> --body-file <name>
  *
  * This runs outside the agent's sandbox, so it never runs code or reads a path the agent controls:
  * - It runs from an installed copy (see install.ts) that the agent cannot write, through a launcher that clears the environment.
- * - A body is read only from the agent outbox folder, after links are resolved. Nothing else is ever opened for the agent.
- * - The worktree is named with `--repo-dir` and must belong to the configured repo. Its git config is never used for the
- *   push: the commit is pushed from a fresh, config-less bare repo to one pinned URL.
- * - The token is asked for with only the permissions the command needs. It reaches `git` and `gh` only through files in a
- *   private temp folder, never argv or the environment, is scrubbed from output, and is revoked afterwards.
+ * - It never reads the agent's `.git`. A push comes as a git bundle the agent made inside its sandbox; bodies and bundles are
+ *   read only as a direct child of the outbox folder, opened once without following links.
+ * - The bundle is copied into a private folder, verified, and one branch is fetched from it into a fresh bare repo that has
+ *   no config, then pushed from there to one pinned URL. Only branches under a configured prefix, and never the default branch.
+ * - The token is asked for with only the permissions the command needs. It is never in a file or in argv, is scrubbed from
+ *   output, and is revoked afterwards, also when a signal ends the call.
  *
  * Exit 0 done, 2 refused (a call this tool never makes), 1 any other failure.
  */
 import { spawn } from 'node:child_process';
-import { accessSync, chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import type { Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import { defaultBranchOf, mintToken, revokeToken, type Permissions } from './token.ts';
@@ -34,8 +35,10 @@ export type Deps = {
   gh: string;
   /** "owner/name": the only repo this tool pushes to or writes on. Never from the caller. */
   repo: string;
-  /** The one folder bodies may be read from. */
+  /** The one folder bodies and bundles may be read from. */
   outbox: string;
+  /** Agents push, and open PRs from, only branches that start with this, such as `claude/`. */
+  branchPrefix: string;
   /** Where the per-call folder is made: a fixed folder, not `$TMPDIR`. It holds no secret. */
   runRoot: string;
   home: string;
@@ -56,6 +59,7 @@ export type Deps = {
 /** GitHub's limit for an issue, comment or PR body, in characters. */
 export const MAX_BODY_CHARS = 65_536;
 const MAX_BODY_BYTES = MAX_BODY_CHARS * 4;
+const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
 /** A per-call folder older than this was left by a killed run. */
 const STALE_MS = 60 * 60 * 1000;
 const REVOKE_WAIT_MS = 5000;
@@ -67,8 +71,6 @@ const OBJECT_ID = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
 /** Visible ASCII only: the token goes into a YAML line and a file, so it carries no newline or quote surprises. */
 const TOKEN_SHAPE = /^[!-~]+$/;
 const SAFE_PATH = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin';
-/** A temp folder git cannot write to, for read-only calls in the agent's worktree. */
-const NO_TMP = '/var/empty';
 /** The one account and host the token is ever given to. */
 const ACCOUNT = 'x-access-token';
 const HOST = 'github.com';
@@ -91,44 +93,67 @@ function assertTitle(title: string): void {
   if (!title.trim() || hasControl(title) || Array.from(title).length > MAX_TITLE_CHARS) throw new Refused(`refused: the title must be one line of 1 to ${MAX_TITLE_CHARS} characters`);
 }
 
+/** The branch must be under the configured agent prefix, and have something after it. */
+export function assertAgentBranch(branch: string, prefix: string, what = 'branch'): void {
+  if (!branch.startsWith(prefix) || branch.length === prefix.length) throw new Refused(`refused: the ${what} must start with ${prefix}`);
+}
+
 /**
- * Reads a body, and only from the outbox. The outbox itself must be a real folder at its configured path (no link
- * anywhere in it). The body is opened once, without following a link, and read from that descriptor: what was checked
- * is what is read, so swapping a file or folder for a link mid-call gains nothing. A file with another name (a hard
- * link to the App config or key), a non-regular file and anything outside the outbox are refused.
+ * Reads one file from the outbox and nothing else. `name` must be a bare file name: a direct child, no `/`, no `..`.
+ * The outbox must be a real folder at its configured path. We move into it, check that the folder we are in is the one
+ * we checked, and open the name relative to it without following a link, so there is no path for the agent to swap under
+ * us. The open file must be a regular file with one name and within the size cap.
  * @throws Refused
  */
-export function readBody(path: string, outbox: string): string {
-  const no = (why: string): Refused => new Refused(`refused: ${why}; bodies live in the outbox folder (${outbox})`);
+export function readOutboxFile(name: string, outbox: string, maxBytes: number): Buffer {
+  const no = (why: string): Refused => new Refused(`refused: ${why}; give a bare file name from the outbox folder (${outbox})`);
+  if (!name || name === '.' || name === '..' || name.includes('/') || name.includes('\0')) throw no(`${JSON.stringify(name)} is not a bare file name`);
   if (!isAbsolute(outbox)) throw no('the outbox path is not absolute');
-  let real: string;
+  let was: string;
   try {
-    const ob = lstatSync(outbox);
-    if (!ob.isDirectory() || ob.isSymbolicLink() || realpathSync(outbox) !== outbox) throw new Error('not a plain folder');
-    real = realpathSync(path);
+    was = process.cwd();
   } catch {
-    throw no(`cannot read ${path}, or the outbox is missing or is a link`);
+    was = '/';
   }
-  if (!real.startsWith(outbox + sep)) throw no('the body file is outside the outbox');
   let fd: number | undefined;
   try {
-    fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    let checked;
+    try {
+      checked = lstatSync(outbox);
+      if (!checked.isDirectory() || checked.isSymbolicLink() || realpathSync(outbox) !== outbox) throw new Error('not a plain folder');
+      process.chdir(outbox);
+    } catch {
+      throw no('the outbox is missing or is a link');
+    }
+    const here = statSync('.');
+    if (here.dev !== checked.dev || here.ino !== checked.ino) throw no('the outbox changed while it was opened');
+    try {
+      fd = openSync(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    } catch {
+      throw no(`cannot read ${name}`);
+    }
     const st = fstatSync(fd);
-    if (!st.isFile()) throw no('the body file is not a regular file');
-    if (st.nlink !== 1) throw no('the body file has more than one name');
-    if (st.size > MAX_BODY_BYTES) throw no('the body file is too large');
-    const here = lstatSync(real);
-    if (here.dev !== st.dev || here.ino !== st.ino || realpathSync(real) !== real) throw no('the body file changed while it was opened');
-    const text = readFileSync(fd, 'utf8');
-    if (!text.trim()) throw no('the body is empty');
-    if (Array.from(text).length > MAX_BODY_CHARS) throw no(`the body is over ${MAX_BODY_CHARS} characters`);
-    if (text.includes('PRIVATE KEY')) throw no('the body holds a private key');
-    return text;
-  } catch (e) {
-    throw e instanceof Refused ? e : no(`cannot read ${path}`);
+    if (!st.isFile()) throw no(`${name} is not a regular file`);
+    if (st.nlink !== 1) throw no(`${name} has more than one name`);
+    if (st.size > maxBytes) throw no(`${name} is too large`);
+    return readFileSync(fd);
   } finally {
     if (fd !== undefined) closeSync(fd);
+    try {
+      process.chdir(was);
+    } catch {
+      process.chdir('/');
+    }
   }
+}
+
+/** A body from the outbox: text, not empty, within GitHub's limit, and nothing that looks like a private key. */
+export function readBody(name: string, outbox: string): string {
+  const text = readOutboxFile(name, outbox, MAX_BODY_BYTES).toString('utf8');
+  if (!text.trim()) throw new Refused('refused: the body is empty');
+  if (Array.from(text).length > MAX_BODY_CHARS) throw new Refused(`refused: the body is over ${MAX_BODY_CHARS} characters`);
+  if (text.includes('PRIVATE KEY')) throw new Refused('refused: the body holds a private key');
+  return text;
 }
 
 /** Git config for every git child; `GIT_CONFIG_COUNT` outranks the global and system files. */
@@ -192,33 +217,43 @@ export function sweepStale(runRoot: string, now = Date.now()): void {
 
 /**
  * Mints the token and runs `fn` with a fresh private folder, then removes the folder and revokes the token however
- * `fn` ends. The token is kept in memory only. Signal handlers are in place before the token is minted; a signal
- * removes the folder, revokes the token (waiting a few seconds at most), and exits.
+ * `fn` ends. The token is kept in memory only. Signal handlers are in place before the token is minted and stay until
+ * the revoke has finished. A signal removes the folder, waits for the token (if it is still being minted) and revokes
+ * it, a few seconds at most, then exits; a second signal while that runs does nothing.
  */
 async function withCredentials<T>(deps: Deps, permissions: Permissions, fn: (c: Ctx) => Promise<T>): Promise<T> {
   let token: string | undefined;
   let dir: string | undefined;
-  let revoked = false;
-  const revoke = async (): Promise<void> => {
-    if (!token || revoked) return;
-    revoked = true;
-    try {
-      await deps.revoke(token);
-    } catch (e) {
-      deps.warn(`could not revoke the token: ${e instanceof Error ? e.message : String(e)}\n`);
-    }
-  };
+  let revoking: Promise<void> | undefined;
+  let signalled = false;
+  const revoke = (): Promise<void> =>
+    (revoking ??= (async () => {
+      if (!token) return;
+      try {
+        await deps.revoke(token);
+      } catch (e) {
+        deps.warn(`could not revoke the token: ${e instanceof Error ? e.message : String(e)}\n`);
+      }
+    })());
   const clean = (): void => {
     if (dir) rmSync(dir, { recursive: true, force: true });
   };
+  let minting: Promise<string> | undefined;
   const onSignal = async (signal: NodeJS.Signals): Promise<void> => {
+    if (signalled) return;
+    signalled = true;
     clean();
-    await Promise.race([revoke(), new Promise((r) => setTimeout(r, REVOKE_WAIT_MS).unref())]);
+    const settle = async (): Promise<void> => {
+      token ??= await minting?.catch(() => undefined);
+      await revoke();
+    };
+    await Promise.race([settle(), new Promise((r) => setTimeout(r, REVOKE_WAIT_MS).unref())]);
     deps.exit(128 + (signal === 'SIGINT' ? 2 : signal === 'SIGHUP' ? 1 : 15));
   };
-  for (const s of SIGNALS) process.once(s, onSignal);
+  for (const s of SIGNALS) process.on(s, onSignal);
   try {
-    token = await deps.token(permissions);
+    minting = deps.token(permissions);
+    token = await minting;
     if (!TOKEN_SHAPE.test(token)) throw new Error('the App token is malformed');
     mkdirSync(deps.runRoot, { recursive: true, mode: 0o700 });
     sweepStale(deps.runRoot);
@@ -230,9 +265,9 @@ async function withCredentials<T>(deps: Deps, permissions: Permissions, fn: (c: 
     mkdirSync(ghConfig, { mode: 0o700 });
     return await fn({ dir, askpass, ghConfig, token });
   } finally {
-    for (const s of SIGNALS) process.removeListener(s, onSignal);
     clean();
     await revoke();
+    for (const s of SIGNALS) process.removeListener(s, onSignal);
   }
 }
 
@@ -246,89 +281,48 @@ async function exec(deps: Deps, token: string, file: string, args: string[], env
   return scrub(r.stdout, token);
 }
 
-/** A read-only git call in the agent's worktree: no token, no credential, hardened env. Returns trimmed stdout, or null on a non-zero exit. */
-async function gitRead(deps: Deps, worktree: string, args: string[]): Promise<string | null> {
-  const r = await deps.run(deps.git, args, { cwd: worktree, env: gitEnv(deps, NO_TMP) });
+/** A read-only git call in a folder of ours: hardened env, no token. Returns trimmed stdout, or null on a non-zero exit. */
+async function gitRead(deps: Deps, cwd: string, tmp: string, args: string[]): Promise<string | null> {
+  const r = await deps.run(deps.git, args, { cwd, env: gitEnv(deps, tmp) });
   return r.code === 0 ? r.stdout.trim() : null;
 }
 
-const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 /**
- * Checks that `dir` is a git worktree of the configured repo: its raw `origin` URL names that repo, its `.git` and the
- * common dir point at each other, and the object store borrows nothing from elsewhere. The worktree is the agent's, so
- * these are guards against mistakes and against the agent naming another repository on disk; the push itself does not
- * rely on the worktree's config.
- * @returns the real path of the worktree
- * @throws Refused
+ * Pushes the branch in a bundle to `refs/heads/<branch>` of the one repo. The agent made the bundle inside its sandbox;
+ * this never opens its `.git`. The bundle is read from the outbox, copied into the private folder, verified, and just that
+ * branch is fetched into a fresh bare repo with no config, then pushed from there to the pinned URL. The branch must be under
+ * the agent prefix and is never the default branch. No `+`, no `--force`, nothing but that refspec.
  */
-export async function checkWorktree(dir: string, deps: Deps): Promise<{ worktree: string }> {
-  const not = (why: string): Refused => new Refused(`refused: ${dir} ${why}`);
-  let worktree: string;
-  try {
-    worktree = realpathSync(dir);
-  } catch {
-    throw not('is not a folder');
-  }
-  const reported = await gitRead(deps, worktree, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-  if (reported === null || !reported.startsWith('/') || hasControl(reported)) throw not('is not a git worktree');
-  // The raw value, not `remote get-url`, which would apply a rewrite from the worktree's own config.
-  const origin = await gitRead(deps, worktree, ['config', '--get', 'remote.origin.url']);
-  if (origin === null || !new RegExp(`^https://github\\.com/${escapeRegExp(deps.repo)}(\\.git)?/?$`, 'i').test(origin)) throw not(`is not a worktree of ${deps.repo}`);
-  try {
-    const common = realpathSync(reported);
-    const dotgit = join(worktree, '.git');
-    if (lstatSync(dotgit).isDirectory()) {
-      if (realpathSync(dotgit) !== common) throw not('has a .git that is not its common dir');
-    } else {
-      // A linked worktree: `.git` names <common>/worktrees/<name>, and that folder names this `.git` back.
-      const m = /^gitdir: (.+)\n?$/.exec(readFileSync(dotgit, 'utf8'));
-      const gd = realpathSync(resolve(worktree, m?.[1] ?? ''));
-      const back = realpathSync(readFileSync(join(gd, 'gitdir'), 'utf8').trim());
-      if (!m || dirname(dirname(gd)) !== common || basename(dirname(gd)) !== 'worktrees' || back !== realpathSync(dotgit)) throw not('is not linked to its common dir both ways');
-    }
-    if (existsSync(join(common, 'objects', 'info', 'alternates'))) throw not('borrows objects from another repository');
-  } catch (e) {
-    throw e instanceof Refused ? e : not('is not a git worktree');
-  }
-  return { worktree };
-}
-
-/**
- * Pushes the local branch to `refs/heads/<branch>` of the one repo, never to its default branch. The branch's objects are
- * fetched into a fresh bare repo that has no config, and pushed from there to the pinned URL, so nothing in the worktree's
- * config (a URL rewrite, a proxy, a TLS setting) can redirect it and no object store of the agent's is borrowed. No `+`,
- * no `--force`, nothing but that refspec.
- */
-export async function push(branch: string, repoDir: string, deps: Deps): Promise<void> {
+export async function push(branch: string, bundleName: string, deps: Deps): Promise<void> {
   assertBranch(branch);
-  const { worktree } = await checkWorktree(repoDir, deps);
-  const local = await gitRead(deps, worktree, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${branch}^{commit}`]);
-  if (local === null || !OBJECT_ID.test(local)) throw new Refused(`refused: ${branch} is not a local branch of ${repoDir}`);
+  assertAgentBranch(branch, deps.branchPrefix);
+  const bundle = readOutboxFile(bundleName, deps.outbox, MAX_BUNDLE_BYTES);
   await withCredentials(deps, { contents: 'write' }, async (c) => {
     const base = (await deps.defaultBranch(c.token)).toLowerCase();
     if (branch.toLowerCase() === base) throw new Refused(`refused: ${branch} is the default branch of ${deps.repo}; agents never push to it`);
+    const copy = join(c.dir, 'in.bundle');
+    writeFileSync(copy, bundle, { mode: 0o600 });
     const bare = join(c.dir, 'push.git');
     await exec(deps, c.token, deps.git, ['init', '--bare', '--template=', bare], gitEnv(deps, c.dir), c.dir, 'git init');
-    // Local files are allowed for this one call only: the source is the worktree, read by the fetch and nothing else.
+    await exec(deps, c.token, deps.git, ['bundle', 'verify', copy], gitEnv(deps, c.dir), bare, 'git bundle verify');
+    // Local files are allowed for this one fetch only: the source is our own copy of the bundle, and objects are checked as they arrive.
+    const fetchEnv = gitEnv(deps, c.dir, undefined, [['protocol.file.allow', 'always'], ['transfer.fsckObjects', 'true']]);
     const ref = `refs/heads/${branch}`;
-    await exec(deps, c.token, deps.git, ['fetch', '--quiet', '--no-tags', '--', worktree, `${ref}:${ref}`], gitEnv(deps, c.dir, undefined, [['protocol.file.allow', 'always']]), bare, 'git fetch');
-    const sha = await gitRead(deps, bare, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`]);
-    if (sha === null || !OBJECT_ID.test(sha)) throw new Error('git fetch brought no commit');
+    await exec(deps, c.token, deps.git, ['fetch', '--quiet', '--no-tags', '--', copy, `${ref}:${ref}`], fetchEnv, bare, 'git fetch');
+    const sha = await gitRead(deps, bare, c.dir, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`]);
+    if (sha === null || !OBJECT_ID.test(sha)) throw new Error('the bundle brought no commit');
     const url = `https://${ACCOUNT}@${HOST}/${deps.repo}.git`;
     deps.print(await exec(deps, c.token, deps.git, ['push', '--no-verify', '--porcelain', url, `${sha}:${ref}`], gitEnv(deps, c.dir, c.askpass), bare, 'git push', { secretFd: true }));
   });
 }
 
-/** Opens a PR from the branch the worktree is on. */
-export async function pr(base: string, title: string, repoDir: string, bodyFile: string, deps: Deps): Promise<void> {
+/** Opens a PR from `head`, a branch under the agent prefix that was pushed before. */
+export async function pr(base: string, title: string, head: string, bodyName: string, deps: Deps): Promise<void> {
   assertBranch(base, 'base branch', true); // a PR may target main; only pushing to it is refused
-  assertTitle(title);
-  const body = readBody(bodyFile, deps.outbox);
-  const { worktree } = await checkWorktree(repoDir, deps);
-  const head = await gitRead(deps, worktree, ['symbolic-ref', '--short', '-q', 'HEAD']);
-  if (head === null) throw new Refused('refused: the worktree is not on a branch');
   assertBranch(head, 'head branch');
+  assertAgentBranch(head, deps.branchPrefix, 'head branch');
+  assertTitle(title);
+  const body = readBody(bodyName, deps.outbox);
   await withCredentials(deps, { contents: 'read', pull_requests: 'write' }, async (c) => {
     const args = ['pr', 'create', '--repo', deps.repo, '--base', base, '--head', head, `--title=${title}`, '--body-file', '-'];
     deps.print(await exec(deps, c.token, deps.gh, args, ghEnv(deps, c), c.dir, 'gh pr create', { input: body }));
@@ -353,14 +347,14 @@ export async function issueComment(number: string, bodyFile: string, deps: Deps)
   });
 }
 
-export const USAGE = 'usage: agent-git push <branch> --repo-dir <worktree> | pr <base> <title> --repo-dir <worktree> --body-file <file> | pr-body <number> --body-file <file> | issue-comment <number> --body-file <file>';
+export const USAGE = 'usage: agent-git push <branch> --bundle <name> | pr <base> <title> --head <branch> --body-file <name> | pr-body <number> --body-file <name> | issue-comment <number> --body-file <name>';
 
-type Parsed = { positionals: string[]; bodyFile: string | undefined; repoDir: string | undefined };
+type Parsed = { positionals: string[]; bodyFile: string | undefined; bundle: string | undefined; head: string | undefined };
 
 function parse(args: string[]): Parsed {
   try {
-    const { values, positionals } = parseArgs({ args, allowPositionals: true, strict: true, options: { 'body-file': { type: 'string' }, 'repo-dir': { type: 'string' } } });
-    return { positionals, bodyFile: values['body-file'], repoDir: values['repo-dir'] };
+    const { values, positionals } = parseArgs({ args, allowPositionals: true, strict: true, options: { 'body-file': { type: 'string' }, bundle: { type: 'string' }, head: { type: 'string' } } });
+    return { positionals, bodyFile: values['body-file'], bundle: values.bundle, head: values.head };
   } catch {
     throw new Refused(`refused: ${USAGE}`);
   }
@@ -370,21 +364,21 @@ function parse(args: string[]): Parsed {
 export async function main(argv: string[], deps: Deps): Promise<number> {
   const [command = '', ...rest] = argv;
   try {
-    const { positionals: p, bodyFile, repoDir } = parse(rest);
+    const { positionals: p, bodyFile, bundle, head } = parse(rest);
     const usage = (ok: boolean): void => {
       if (!ok) throw new Refused(`refused: ${USAGE}`);
     };
     if (command === 'push') {
-      usage(p.length === 1 && repoDir !== undefined && bodyFile === undefined);
-      await push(p[0] ?? '', repoDir ?? '', deps);
+      usage(p.length === 1 && bundle !== undefined && bodyFile === undefined && head === undefined);
+      await push(p[0] ?? '', bundle ?? '', deps);
     } else if (command === 'pr') {
-      usage(p.length === 2 && repoDir !== undefined && bodyFile !== undefined);
-      await pr(p[0] ?? '', p[1] ?? '', repoDir ?? '', bodyFile ?? '', deps);
+      usage(p.length === 2 && head !== undefined && bodyFile !== undefined && bundle === undefined);
+      await pr(p[0] ?? '', p[1] ?? '', head ?? '', bodyFile ?? '', deps);
     } else if (command === 'pr-body') {
-      usage(p.length === 1 && bodyFile !== undefined && repoDir === undefined);
+      usage(p.length === 1 && bodyFile !== undefined && bundle === undefined && head === undefined);
       await prBody(p[0] ?? '', bodyFile ?? '', deps);
     } else if (command === 'issue-comment') {
-      usage(p.length === 1 && bodyFile !== undefined && repoDir === undefined);
+      usage(p.length === 1 && bodyFile !== undefined && bundle === undefined && head === undefined);
       await issueComment(p[0] ?? '', bodyFile ?? '', deps);
     } else usage(false);
     return 0;
@@ -427,12 +421,13 @@ function realRun(file: string, args: string[], o: { cwd: string; env: Record<str
 export const defaultInstallDir = (): string => join(userInfo().homedir, '.local', 'share', 'vig-crew', 'agent-git');
 
 /** The live dependencies for one repo, one App config and one outbox, all from settings the caller cannot change. */
-export function realDeps(agent: { repo: string; appConfig: string; outbox: string; runRoot: string }): Deps {
+export function realDeps(agent: { repo: string; appConfig: string; outbox: string; runRoot: string; branchPrefix: string }): Deps {
   return {
     git: findBin('git'),
     gh: findBin('gh'),
     repo: agent.repo,
     outbox: agent.outbox,
+    branchPrefix: agent.branchPrefix,
     runRoot: agent.runRoot,
     // The passwd entry, not $HOME: the caller's environment must not redirect anything.
     home: userInfo().homedir,

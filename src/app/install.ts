@@ -21,9 +21,14 @@ export const NODE_CANDIDATES = ['/opt/homebrew/bin/node', '/usr/local/bin/node']
 
 const shq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** True when `inner` is `outer` or below it, by whole path segments (a folder named `..x` is not outside). */
-export function inside(outer: string, inner: string): boolean {
-  const rel = relative(outer, inner);
+/** A path as the file system compares it: on macOS, case and Unicode form do not tell two folders apart. */
+export function fold(path: string, platform: string = process.platform): string {
+  return platform === 'darwin' ? path.normalize('NFC').toLowerCase() : path;
+}
+
+/** True when `inner` is `outer` or below it, by whole path segments (a folder named `..x` is not outside) and as the file system compares them. */
+export function inside(outer: string, inner: string, platform: string = process.platform): boolean {
+  const rel = relative(fold(outer, platform), fold(inner, platform));
   return rel === '' || !(rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel));
 }
 
@@ -35,7 +40,7 @@ function realish(path: string): string {
     rest.unshift(basename(at));
     at = dirname(at);
   }
-  return join(realpathSync(at), ...rest);
+  return join(realpathSync.native(at), ...rest);
 }
 
 /** The launcher: no shell parsing of the caller's environment, a fixed environment, an absolute node, and the installed entry point. */
@@ -48,7 +53,8 @@ export function pickNode(candidates: readonly string[], exists: (p: string) => b
   return candidates.find((c) => exists(c) && major(c) >= minMajor) ?? null;
 }
 
-const GIT_ENV = { PATH: '/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin', HOME: '/var/empty', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+/** `GIT_NO_REPLACE_OBJECTS`: a replace ref in a store the agent can write must not change what `git show` returns. */
+const GIT_ENV = { PATH: '/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin', HOME: '/var/empty', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_NO_REPLACE_OBJECTS: '1' };
 const git = (root: string, args: string[]): Buffer => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'core.pager=cat', '-C', root, ...args], { env: GIT_ENV, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
 
 function setMode(path: string, dirMode: number, fileMode: number): void {
@@ -62,17 +68,20 @@ function setMode(path: string, dirMode: number, fileMode: number): void {
 export type Installed = { launcher: string; head: string; files: { file: string; sha256: string }[] };
 
 /**
- * @param repoRoot the checkout to install from; it must be clean where it matters
+ * @param repoRoot the checkout to install from: a separate clone kept outside every folder the agent can write, and clean where it matters
  * @param dir where to install; absolute, and not inside the checkout, `$TMPDIR`, a git work tree, or any `writable` folder
  * @param writable folders the agent sandbox can write; the install may not be under any of them
  * @returns the launcher (the one command to approve), the commit installed and each file's hash
  * @throws when a check fails
  */
 export function install(repoRoot: string, dir: string, node: string, home: string, writable: readonly string[] = [], tmp: string = tmpdir()): Installed {
-  const root = realpathSync(repoRoot);
+  const root = realpathSync.native(repoRoot);
+  const agentWritable = [realish(tmp), ...writable.map(realish)];
+  const under = agentWritable.find((w) => inside(w, root));
+  if (under) throw new Error(`this checkout (${root}) is under a folder the agent can write (${under}); install from a separate clone kept outside them, at a commit you have reviewed`);
   if (!isAbsolute(dir)) throw new Error(`install folder ${dir} must be an absolute path`);
   const target = realish(dir);
-  const bad = [root, realish(tmp), ...writable.map(realish)].find((w) => inside(w, target) || inside(target, w));
+  const bad = [root, ...agentWritable].find((w) => inside(w, target) || inside(target, w));
   if (bad) throw new Error(`install folder ${dir} must be outside this checkout, $TMPDIR and every folder the agent can write (${bad})`);
   let ancestor = target;
   while (!existsSync(ancestor)) ancestor = dirname(ancestor);

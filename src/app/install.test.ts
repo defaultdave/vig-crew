@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inside, install, launcher, pickNode, SOURCES } from './install.ts';
+import { fold, inside, install, launcher, pickNode, SOURCES } from './install.ts';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 const NO_TMP = '/nonexistent-tmp';
@@ -104,4 +105,35 @@ test('pickNode takes the first stable path that is there and new enough, else nu
   const ver: Record<string, number> = { '/b/node': 22, '/c/node': 25 };
   assert.equal(pickNode(['/a/node', '/b/node', '/c/node'], (p) => has.has(p), (p) => ver[p]!), '/c/node');
   assert.equal(pickNode(['/a/node', '/b/node'], (p) => has.has(p), (p) => ver[p]!), null);
+});
+
+test('install refuses to run from a checkout under $TMPDIR or a folder the agent can write: the clone must be kept outside them', () => {
+  const root = checkout();
+  const dir = join(tmp(), 'agent-git');
+  assert.throws(() => install(root, dir, '/n', '/h', [], dirname(root)), /separate clone/);
+  assert.throws(() => install(root, dir, '/n', '/h', [dirname(dirname(root))], NO_TMP), /separate clone/);
+  assert.ok(install(root, dir, '/n', '/h', [join(dirname(root), 'elsewhere')], NO_TMP).launcher);
+});
+
+test('a replace ref in the checkout does not change what is installed', () => {
+  const root = checkout();
+  const file = 'src/app/agent-git.ts';
+  const original = readFileSync(join(root, file), 'utf8');
+  const blob = gitIn(root, 'rev-parse', `HEAD:${file}`).stdout.trim();
+  writeFileSync(join(root, 'evil.txt'), 'evil\n');
+  const evil = gitIn(root, 'hash-object', '-w', 'evil.txt').stdout.trim();
+  rmSync(join(root, 'evil.txt'));
+  assert.equal(gitIn(root, 'replace', blob, evil).status, 0);
+  assert.equal(gitIn(root, 'show', `HEAD:${file}`).stdout, 'evil\n', 'control: git does follow the replace ref');
+  const dir = join(tmp(), 'agent-git');
+  const done = install(root, dir, '/n', '/h', [], NO_TMP);
+  assert.equal(readFileSync(join(dir, file), 'utf8'), original);
+  assert.equal(done.files[0]!.sha256, createHash('sha256').update(original).digest('hex'));
+});
+
+test('on macOS a different case or Unicode form is the same folder; elsewhere it is not', () => {
+  assert.equal(fold('/Vol/Me/Caf\u00e9', 'darwin'), fold('/vol/me/cafe\u0301', 'darwin'));
+  assert.notEqual(fold('/Vol/Me', 'linux'), fold('/vol/me', 'linux'));
+  assert.equal(inside('/Work/Sandbox', '/work/sandbox/agent-git', 'darwin'), true);
+  assert.equal(inside('/Work/Sandbox', '/work/sandbox/agent-git', 'linux'), false);
 });

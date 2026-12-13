@@ -1,6 +1,8 @@
 /**
- * `npm run agent-git:install [-- --dir <folder>] [--writable <folder>]...`: installs agent-git from the committed code
- * to a fixed folder outside the repo (default `~/.local/share/vig-crew/agent-git`) and prints the one command to approve.
+ * `/opt/homebrew/bin/node <clone>/src/app/install-cli.ts [--dir <folder>] [--writable <folder>]...`, run from a separate
+ * clone kept outside every folder the agent can write (never through npm, which would run what is in `node_modules/.bin`):
+ * installs agent-git from the committed code to a fixed folder (default `~/.local/share/vig-crew/agent-git`) and prints
+ * the commit and the one command to approve.
  * `--dir` and `--writable` are read here, at install time, and nowhere else. List every folder your agent sandbox can
  * write with `--writable`; the install refuses to go under any of them.
  */
@@ -22,6 +24,6 @@ try {
   for (const f of done.files) console.log(`  ${f.sha256}  ${f.file}`);
   console.log(`Allow only this command, outside the sandbox:\n  ${done.launcher}`);
 } catch (e) {
-  console.error(`agent-git:install could not run: ${e instanceof Error ? e.message : String(e)}`);
+  console.error(`install-cli could not run: ${e instanceof Error ? e.message : String(e)}`);
   process.exitCode = 1;
 }
