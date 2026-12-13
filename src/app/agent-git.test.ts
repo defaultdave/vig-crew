@@ -205,9 +205,9 @@ test('bodies are sent on stdin, never argv; empty and oversized ones are refused
   assert.deepEqual(gh.map((c) => c.args), [
     ['pr', 'create', '--repo', 'me/app', '--base', 'main', '--head', 'agent/feature', '--title=A title', '--body-file', '-'],
     ['pr', 'edit', '12', '--repo', 'me/app', '--body-file', '-'],
-    ['issue', 'comment', '60', '--repo', 'me/app', '--body-file', '-'],
+    ['api', '--method', 'POST', 'repos/me/app/issues/60/comments', '--input', '-', '--jq', '.html_url'],
   ]);
-  assert.deepEqual(gh.map((c) => c.input), [untrusted, 'new body', 'hello']);
+  assert.deepEqual(gh.map((c) => c.input), [untrusted, 'new body', JSON.stringify({ body: 'hello' })]);
   assert.ok(!t.calls.some((c) => c.args.some((a) => a.includes('rm -rf') || a.includes('hello'))));
   for (const [text, re] of [['  \n', /empty/], ['x'.repeat(65_537), /over 65536 characters/]] as const) {
     const u = setup();
@@ -382,7 +382,7 @@ test('--repo picks one repo from the allowlist: the token, gh and the pinned pus
   assert.equal(await main(['issue-comment', '60', '--body-file', t.body('hi')], t.deps), 0);
   assert.equal(await main(['push', 'agent/x', '--repo', 'me/other', '--bundle', t.bundle()], t.deps), 0);
   assert.deepEqual(t.askedRepos, ['me/bed', 'me/app', 'me/other']);
-  assert.deepEqual(ghCalls(t.calls).map((c) => c.args[4]), ['me/bed', 'me/app']);
+  assert.deepEqual(ghCalls(t.calls).map((c) => c.args[3]), ['repos/me/bed/issues/60/comments', 'repos/me/app/issues/60/comments']);
   assert.ok(t.calls.some((c) => c.args[0] === 'push' && c.args.includes(`https://${'x-access-token'}@github.com/me/other.git`)));
 });
 

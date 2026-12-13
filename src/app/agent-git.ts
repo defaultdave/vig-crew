@@ -369,12 +369,17 @@ export async function prBody(number: string, bodyFile: string, deps: Deps): Prom
   });
 }
 
-/** Comments on an issue. */
+/**
+ * Comments on an issue or a PR. It uses REST, not `gh issue comment`: that goes through GraphQL `addComment`,
+ * which GitHub refuses for an App on a PR number. REST "create an issue comment" takes Issues write on both.
+ * The body goes in on stdin as JSON, never in argv. Prints the new comment's URL.
+ */
 export async function issueComment(number: string, bodyFile: string, deps: Deps): Promise<void> {
   assertNumber(number, 'issue');
   const body = readBody(bodyFile, deps.outbox);
   await withCredentials(deps, { issues: 'write' }, async (c) => {
-    deps.print(await exec(deps, c.token, deps.gh, ['issue', 'comment', number, '--repo', deps.repo, '--body-file', '-'], ghEnv(deps, c), c.dir, 'gh issue comment', { input: body }));
+    const args = ['api', '--method', 'POST', `repos/${deps.repo}/issues/${number}/comments`, '--input', '-', '--jq', '.html_url'];
+    deps.print(await exec(deps, c.token, deps.gh, args, ghEnv(deps, c), c.dir, 'gh api comment', { input: JSON.stringify({ body }) }));
   });
 }
 
