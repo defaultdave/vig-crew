@@ -104,12 +104,14 @@ Agents never use your login. They push branches and open or edit PRs as a GitHub
 
 Both are required once the section exists; there is no default path. The config is `KEY=VALUE` lines: `APP_ID`, `APP_INSTALLATION_ID`, `APP_KEY` (the signing key; a relative path is taken from the config's folder) and optionally `APP_CLIENT_ID`.
 
-**Install it outside the repo.** `agent-git` runs outside the agent sandbox, so it must never run code the agent can edit. Install a copy to a folder no agent can write:
+**Install it outside the repo.** `agent-git` runs outside the agent sandbox, so it must never run code the agent can edit. Install a copy to a folder no agent can write, from a fresh clone at a commit you have reviewed:
 
-    npm run agent-git:install                    # ~/.local/share/vig-crew/agent-git
-    npm run agent-git:install -- --dir <folder>  # elsewhere; read at install time only
+    npm run agent-git:install                                   # ~/.local/share/vig-crew/agent-git
+    npm run agent-git:install -- --dir <folder> --writable <folder>...
 
-It prints one command, the installed launcher, which clears the environment and runs the copy. Allow that absolute path and nothing else in your own Claude Code permissions, outside the sandbox. Never allow `npm run agent-git` or anything npm resolves from a working folder. Run the install again after you pull changes to this code.
+The install copies the committed files (`git show HEAD:<file>`, never the working tree), refuses if `src/app` or `src/settings.ts` has uncommitted changes, and prints the commit and a hash of each file. `--dir` and `--writable` are read at install time only. List every folder your agent sandbox can write with `--writable`: the install refuses a folder under the checkout, under `$TMPDIR`, under any of those, or inside a git work tree. The agent runs as you, so file modes are only a second line: keeping the install folder outside every sandbox write allowance is on you.
+
+It prints one command, the installed launcher. The launcher starts with `sh -p`, so `SHELLOPTS`, `BASH_ENV` and the like are ignored, and its first act is `env -i` with an absolute node (a stable `/opt/homebrew/bin/node` or `/usr/local/bin/node` when there is one; if node later disappears it says to run the install again). Allow that absolute path and nothing else in your own Claude Code permissions, outside the sandbox. Never allow `npm run agent-git` or anything npm resolves from a working folder. Run the install again after you pull changes to this code.
 
     <installed>/agent-git push <branch> --repo-dir <worktree>
     <installed>/agent-git pr <base> <title> --repo-dir <worktree> --body-file <file>
@@ -118,11 +120,11 @@ It prints one command, the installed launcher, which clears the environment and 
 
 What it guarantees:
 
-- **Settings are fixed.** The installed copy reads `~/.config/vig-crew/settings.json` by the passwd home, never `VIG_CREW_SETTINGS` or `$HOME`, so a caller cannot repoint the repo or the App config.
-- **Bodies come from the outbox only.** `--body-file` must be a regular file inside `agent-outbox` in the state folder (`state.dir`), after links are resolved. The App config, its key, and any link out of that folder are refused. Let the agent write to that folder, and nowhere you keep secrets.
-- **The worktree is named, not assumed.** `--repo-dir` must be a git worktree whose `origin` is the configured repo. The push does not use that worktree's config: the commit is pushed from a fresh bare repo with no config, to the one pinned URL, so a URL rewrite or proxy setting in the worktree cannot redirect it. `push` never takes `main` or `master` and never forces.
-- **One small token per call.** It is scoped to the one repo and asked for only the permissions that command needs (push: Contents write; pr: Pull requests write, Contents read; pr-body: Pull requests write; issue-comment: Issues write). A reply with a wider repo list or more permissions is refused and revoked. The token is revoked when the call ends.
-- **The token stays out of sight.** `git` and `gh` start with an environment built from nothing and no shell. The token reaches them only through files in a private temp folder, removed on exit and on a signal. The git credential script answers only the password prompt of the App's account on github.com. The token is never in argv, in the environment, or in output.
+- **Settings are fixed.** The installed copy reads `~/.config/vig-crew/settings.json` by the passwd home, never `VIG_CREW_SETTINGS` or `$HOME`, so a caller cannot repoint the repo or the App config. `agent.appConfig` and `state.dir` must be absolute or start with `~/`; a relative path would mean the caller's working folder.
+- **Bodies come from the outbox only.** `--body-file` must be a regular file with one name inside `agent-outbox` in the state folder (`state.dir`), which must itself be a real folder, not a link. The file is opened without following links and read from that open descriptor, so a swap mid-call gains nothing. The App config, its key (any text with `PRIVATE KEY` is refused), a hard link to either, and any link out of the folder are refused. Let the agent write to that folder, and nowhere you keep secrets.
+- **The worktree is named, not assumed.** `--repo-dir` must be a git worktree whose `origin` is the configured repo, whose `.git` and common dir point at each other, and whose repo borrows no objects. The push does not use that worktree's config or object store: its branch is fetched into a fresh bare repo with no config, and pushed from there to the one pinned URL, so a URL rewrite or proxy setting cannot redirect it. `push` never forces, never takes `main`, `master` or `HEAD`, and asks GitHub for the repo's default branch and refuses that too.
+- **One small token per call, never on disk.** It is scoped to the one repo and asked for only the permissions that command needs (push: Contents write; pr: Pull requests write, Contents read; pr-body: Pull requests write; issue-comment: Issues write). A reply with a wider repo list or more permissions is refused and revoked, and the token is revoked when the call ends, or when a signal ends it.
+- **The token stays out of sight.** `git` and `gh` start with an environment built from nothing and no shell. The token is in no file: git's credential script reads it from a descriptor only that git child inherits and answers only the password prompt of the App's account on github.com, and `gh` has it in its own environment for that one spawn. It is never in argv, in a file, or in output. Per-call folders hold no secret, are removed on exit, and stale ones are swept at the next start.
 
 **Add this repo to an existing App installation.** In GitHub, open the App's installation (Settings, Applications, Configure), choose "Only select repositories", and add this repo. Do not choose all repositories.
 

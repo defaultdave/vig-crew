@@ -88,6 +88,15 @@ export async function revokeToken(token: string, doFetch: typeof fetch = fetch):
   if (!res.ok) throw new Error(`GitHub would not revoke the token: HTTP ${res.status}`);
 }
 
+/** The repo's default branch, from GitHub, with a token that has at least metadata read. */
+export async function defaultBranchOf(repo: string, token: string, doFetch: typeof fetch = fetch): Promise<string> {
+  const res = await doFetch(`${API}/repos/${repo}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } });
+  if (!res.ok) throw new Error(`GitHub would not say which branch is the default: HTTP ${res.status}`);
+  const body: unknown = await res.json();
+  if (!isRecord(body) || typeof body.default_branch !== 'string' || !body.default_branch) throw new Error("GitHub's reply had no default branch");
+  return body.default_branch;
+}
+
 /**
  * Mints the token.
  * @returns the token, valid for one hour, for `repo` only, with at most `permissions`

@@ -5,7 +5,7 @@ import { userInfo } from 'node:os';
 import { fixedPath, defaultPath } from '../settings.ts';
 import { loadAgentConfig } from './config.ts';
 
-const settings = (repo: string) => JSON.stringify({ who: { login: 'me' }, state: { dir: '/s' }, watch: { repos: ['a/b'] }, agent: { appConfig: '/c/app.conf', repo } });
+const settings = (repo: string, dir = '/s', appConfig = '/c/app.conf') => JSON.stringify({ who: { login: 'me' }, state: { dir }, watch: { repos: ['a/b'] }, agent: { appConfig, repo } });
 
 test('settings come from the fixed path: VIG_CREW_SETTINGS and HOME cannot repoint the repo scope', () => {
   const saved = { s: process.env.VIG_CREW_SETTINGS, h: process.env.HOME };
@@ -28,4 +28,11 @@ test('settings come from the fixed path: VIG_CREW_SETTINGS and HOME cannot repoi
 
 test('no agent section is a clear refusal', () => {
   assert.throws(() => loadAgentConfig(() => JSON.stringify({ who: { login: 'me' }, state: { dir: '/s' }, watch: { repos: ['a/b'] } })), /no "agent" section/);
+});
+
+test('a relative state folder or App config is refused: it would mean the caller\'s working folder', () => {
+  for (const [dir, conf] of [['state', '/c/app.conf'], ['/s', 'conf/app.conf'], ['./s', '~/c']] as const) {
+    assert.throws(() => loadAgentConfig(() => settings('me/app', dir, conf)), /absolute or start with/, `${dir} ${conf}`);
+  }
+  assert.equal(loadAgentConfig(() => settings('me/app', '~/s', '~/c/app.conf')).repo, 'me/app');
 });

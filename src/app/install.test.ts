@@ -1,29 +1,107 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { install, SOURCES } from './install.ts';
+import { inside, install, launcher, pickNode, SOURCES } from './install.ts';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
+const NO_TMP = '/nonexistent-tmp';
+const tmp = (): string => realpathSync(mkdtempSync(join(tmpdir(), 'install-test-')));
+const gitIn = (cwd: string, ...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8', env: { PATH: '/usr/bin:/bin:/opt/homebrew/bin', HOME: cwd, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
 
-test('install copies the sources outside the checkout and writes a launcher that clears the environment', () => {
-  const dir = join(realpathSync(mkdtempSync(join(tmpdir(), 'install-test-'))), 'agent-git');
-  const launcher = install(repoRoot, dir, '/opt/node/bin/node', '/h/x');
-  assert.equal(launcher, join(dir, 'agent-git'));
-  for (const f of SOURCES) assert.equal(readFileSync(join(dir, f), 'utf8'), readFileSync(join(repoRoot, f), 'utf8'), f);
-  assert.equal(statSync(launcher).mode & 0o777, 0o755);
-  assert.equal(readFileSync(launcher, 'utf8'), `#!/bin/sh\nexec /usr/bin/env -i PATH=/usr/bin:/bin HOME='/h/x' '/opt/node/bin/node' '${join(dir, 'src/app/cli.ts')}' "$@"\n`);
+/** A throwaway checkout that holds the real sources, committed. */
+function checkout(): string {
+  const root = join(tmp(), 'checkout');
+  for (const f of SOURCES) {
+    mkdirSync(dirname(join(root, f)), { recursive: true });
+    copyFileSync(join(repoRoot, f), join(root, f));
+  }
+  gitIn(root, 'init', '-q', '-b', 'main');
+  gitIn(root, 'add', '-A');
+  gitIn(root, 'commit', '-q', '-m', 'sources');
+  return root;
+}
+
+test('install copies the committed sources outside the checkout, prints their hashes, and locks them', () => {
+  const root = checkout();
+  const dir = join(tmp(), 'agent-git');
+  const done = install(root, dir, '/opt/node/bin/node', '/h/x', [], NO_TMP);
+  assert.equal(done.launcher, join(dir, 'agent-git'));
+  assert.match(done.head, /^[0-9a-f]{40}$/);
+  assert.deepEqual(done.files.map((f) => f.file), [...SOURCES]);
+  for (const f of SOURCES) assert.equal(readFileSync(join(dir, f), 'utf8'), readFileSync(join(root, f), 'utf8'), f);
+  assert.equal(statSync(done.launcher).mode & 0o777, 0o555);
   assert.equal(statSync(join(dir, 'src/app/agent-git.ts')).mode & 0o222, 0, 'installed sources are read-only');
-  install(repoRoot, dir, '/opt/node/bin/node', '/h/x');
-  assert.ok(existsSync(launcher), 'installing again replaces it');
+  assert.equal(statSync(join(dir, 'src/app')).mode & 0o222, 0, 'and so are their folders');
+  install(root, dir, '/opt/node/bin/node', '/h/x', [], NO_TMP);
+  assert.ok(existsSync(done.launcher), 'installing again replaces it');
 });
 
-test('install refuses a folder inside the checkout, around it, or relative', () => {
-  const outside = realpathSync(mkdtempSync(join(tmpdir(), 'install-test-')));
-  mkdirSync(join(outside, 'repo'));
-  for (const dir of [join(repoRoot, 'installed'), join(repoRoot, 'src'), 'relative/dir', join(repoRoot, '..')]) {
-    assert.throws(() => install(repoRoot, dir, '/n', '/h'), /absolute path outside this checkout/, dir);
+test('install refuses uncommitted changes to what it installs, and installs the commit, not the working tree', () => {
+  const root = checkout();
+  for (const change of [(f: string) => writeFileSync(f, 'tampered\n'), (f: string) => writeFileSync(join(dirname(f), 'extra.ts'), 'x\n')]) {
+    change(join(root, 'src/app/agent-git.ts'));
+    assert.throws(() => install(root, join(tmp(), 'a'), '/n', '/h', [], NO_TMP), /not committed/);
+    gitIn(root, 'checkout', '-q', '--', '.');
+    gitIn(root, 'clean', '-fdq');
   }
+  assert.ok(install(root, join(tmp(), 'a'), '/n', '/h', [], NO_TMP).launcher);
+});
+
+test('install refuses a folder inside or around the checkout, under $TMPDIR, under a listed writable folder, in a git work tree, or relative', () => {
+  const root = checkout();
+  const other = tmp();
+  const writable = join(other, 'sandbox-writes');
+  mkdirSync(writable);
+  const work = join(other, 'repo');
+  mkdirSync(work);
+  gitIn(work, 'init', '-q');
+  const cases: [string, string[], string][] = [
+    [join(root, 'installed'), [], NO_TMP],
+    [join(root, 'src'), [], NO_TMP],
+    [dirname(root), [], NO_TMP],
+    [join(other, 'x'), [], other],
+    [join(writable, 'deeper', 'agent-git'), [writable], NO_TMP],
+    [join(work, 'agent-git'), [], NO_TMP],
+    ['relative/dir', [], NO_TMP],
+  ];
+  for (const [dir, list, t] of cases) assert.throws(() => install(root, dir, '/n', '/h', list, t), /outside|absolute|git work tree/, dir);
+  assert.ok(install(root, join(other, '..x', 'agent-git'), '/n', '/h', [], NO_TMP).launcher, 'a folder named ..x is not outside by its name');
+});
+
+test('inside compares whole path segments', () => {
+  assert.deepEqual([inside('/a/b', '/a/b'), inside('/a/b', '/a/b/c'), inside('/a/b', '/a/bc'), inside('/a/b', '/a'), inside('/a/b', '/a/b/..x')], [true, true, false, false, true]);
+});
+
+test('the launcher ignores SHELLOPTS, PS4 and BASH_ENV from the caller: nothing of theirs runs before the environment is cleared', () => {
+  const root = checkout();
+  const dir = join(tmp(), 'agent-git');
+  const marker = join(tmp(), 'ran');
+  const hook = join(tmp(), 'bash-env.sh');
+  writeFileSync(hook, `touch ${marker}\n`);
+  const { launcher: path } = install(root, dir, '/usr/bin/true', '/h/x', [], NO_TMP);
+  const r = spawnSync(path, ['push'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', SHELLOPTS: 'xtrace', PS4: `$(touch ${marker})`, BASH_ENV: hook, ENV: hook } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(existsSync(marker), false);
+  assert.match(readFileSync(path, 'utf8'), /^#!\/bin\/sh -p\n/);
+});
+
+test('the launcher clears the environment for node, and says so when the pinned node has gone', () => {
+  const dir = '/d';
+  assert.match(launcher(dir, '/opt/node/bin/node', '/h/x'), /exec \/usr\/bin\/env -i PATH=\/usr\/bin:\/bin HOME='\/h\/x' '\/opt\/node\/bin\/node' '\/d\/src\/app\/cli.ts' "\$@"/);
+  const root = checkout();
+  const { launcher: path } = install(root, join(tmp(), 'agent-git'), '/nonexistent/node', '/h/x', [], NO_TMP);
+  const r = spawnSync(path, [], { encoding: 'utf8', env: {} });
+  assert.deepEqual([r.status, r.stdout], [1, '']);
+  assert.match(r.stderr, /node is missing; run npm run agent-git:install again/);
+});
+
+test('pickNode takes the first stable path that is there and new enough, else null', () => {
+  const has = new Set(['/b/node', '/c/node']);
+  const ver: Record<string, number> = { '/b/node': 22, '/c/node': 25 };
+  assert.equal(pickNode(['/a/node', '/b/node', '/c/node'], (p) => has.has(p), (p) => ver[p]!), '/c/node');
+  assert.equal(pickNode(['/a/node', '/b/node'], (p) => has.has(p), (p) => ver[p]!), null);
 });
