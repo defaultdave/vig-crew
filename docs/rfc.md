@@ -229,6 +229,8 @@ The repo is public on GitHub. Its own CI (GitHub Actions) runs the type check an
 
 Kept by a script, no model: per sprint, points or tickets you closed, PRs merged, review rounds, time from PR open to approval, and how many PRs went out with proof. The baseline is the sprints before vig-crew. The target is a points-per-sprint figure the owner sets in settings, reached by moving the slow parts, not by lowering the bar.
 
+The baseline is `baseline.jsonl` in the state folder, written by `npm run baseline`: one line per PR merged or closed in the watched repos, any author. Fields: `repo`, `number`, `author`, `title`, `createdAt`, `endedAt` (merge time, or close time for a closed PR), `state` (`merged` or `closed`), `additions`, `deletions`, `files`, `reviews` (as GitHub counts them, the author's own included) and `firstReviewAt` (the first review by someone other than the author, else `null`), from which time to first review follows. A PR counts when it ended inside the window: `--since` (included) to `--until` (not), midnight UTC, with `--since` defaulting to `baseline.windowDays` (28) before `--until`, and `--until` to now. A PR already in the file, by repo and number, is not written again, so a run can be repeated or widened. A repo is read whole before its lines are appended in one write; one that could not be read writes nothing and is named, with its reason, in the run's line in `baseline-runs.jsonl`, and the command exits 1. Titles are stored as data and never reach a command line.
+
 ## 9. Open questions
 
 Each question holds only the step named beside it. An answered question stays in place, marked answered, so the numbers do not move.

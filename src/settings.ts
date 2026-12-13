@@ -25,6 +25,11 @@ export type Settings = {
     /** Seconds between ticks. A tick polls only when the day or night interval is due, and redraws the desk. */
     tickSeconds: number;
   };
+  /** The baseline of merged and closed PRs (RFC 8). */
+  baseline: {
+    /** Days a run looks back from its end date when no start date is given. */
+    windowDays: number;
+  };
 };
 
 export const defaultPath = (): string =>
@@ -43,7 +48,7 @@ const expand = (path: string): string => resolve(path === '~' || path.startsWith
 
 export function parseSettings(raw: unknown): Settings {
   const errors: string[] = [];
-  const s = raw as (Omit<Partial<Settings>, 'alerts' | 'schedule'> & { alerts?: Partial<Settings['alerts']>; schedule?: Partial<Settings['schedule']> }) | null;
+  const s = raw as (Omit<Partial<Settings>, 'alerts' | 'schedule' | 'baseline'> & { alerts?: Partial<Settings['alerts']>; schedule?: Partial<Settings['schedule']>; baseline?: Partial<Settings['baseline']> }) | null;
   if (!s || typeof s !== 'object') throw new Error('settings: not an object');
 
   if (typeof s.who?.login !== 'string' || !s.who.login) errors.push('who.login: required');
@@ -80,8 +85,11 @@ export function parseSettings(raw: unknown): Settings {
   // A tick longer than the shortest poll interval would stretch that interval and look like a missed window on every tick.
   else if (isNum(poll.day) && isNum(poll.night) && tickSeconds > Math.min(poll.day, poll.night) * 60) errors.push('schedule.tickSeconds: no longer than the shortest poll interval');
 
+  const windowDays = s.baseline?.windowDays ?? 28;
+  if (!(isNum(windowDays) && Number.isInteger(windowDays) && windowDays >= 1 && windowDays <= 366)) errors.push('baseline.windowDays: a whole number of days, 1 to 366');
+
   if (errors.length) throw new Error(`settings:\n  ${errors.join('\n  ')}`);
-  return { who: { login: s.who!.login, teams }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat }, schedule: { tickSeconds } };
+  return { who: { login: s.who!.login, teams }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat }, schedule: { tickSeconds }, baseline: { windowDays } };
 }
 
 export function loadSettings(path = defaultPath()): Settings {

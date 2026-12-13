@@ -31,5 +31,8 @@
   },
   "schedule": {
     "tickSeconds": 60
+  },
+  "baseline": {
+    "windowDays": 28
   }
 }

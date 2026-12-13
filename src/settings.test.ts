@@ -14,7 +14,7 @@ test('the checked-in example parses', () => {
 test('defaults fill poll and day hours', () => {
   const s = parseSettings({ who: { login: 'me' }, state: { dir: '~/somewhere' }, watch: { repos: ['a/b'] } });
   assert.equal(s.state.dir, join(homedir(), 'somewhere'));
-  assert.deepEqual([s.who.teams, s.watch.pollMinutes, s.watch.dayHours, s.watch.stalledHours, s.alerts, s.schedule], [[], { day: 5, night: 30 }, { start: 8, end: 19 }, 24, { idleMinutes: 15, chat: null }, { tickSeconds: 60 }]);
+  assert.deepEqual([s.who.teams, s.watch.pollMinutes, s.watch.dayHours, s.watch.stalledHours, s.alerts, s.schedule, s.baseline], [[], { day: 5, night: 30 }, { start: 8, end: 19 }, 24, { idleMinutes: 15, chat: null }, { tickSeconds: 60 }, { windowDays: 28 }]);
 });
 
 test('every problem is reported at once', () => {
@@ -29,6 +29,8 @@ test('every problem is reported at once', () => {
     [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, schedule: { tickSeconds: 5 } }, [/schedule.tickSeconds/]],
     [{ who: { login: 'me' }, watch: { repos: ['a/b'], pollMinutes: { day: 1, night: 30 } }, schedule: { tickSeconds: 90 } }, [/schedule.tickSeconds: no longer than the shortest poll interval/]],
     [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, schedule: { tickSeconds: 60.5 } }, [/schedule.tickSeconds/]],
+    [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, baseline: { windowDays: 0 } }, [/baseline.windowDays/]],
+    [{ who: { login: 'me' }, watch: { repos: ['a/b'] }, baseline: { windowDays: 2.5 } }, [/baseline.windowDays/]],
     [{ who: { login: 'me', teams: [['o/t']] }, watch: { repos: [['a/b']], pollMinutes: { day: '5', night: 5 }, dayHours: { start: [8], end: 19 }, stalledHours: true } }, [/who.teams/, /watch.repos/, /pollMinutes/, /dayHours/, /stalledHours/]],
   ];
   for (const [input, patterns] of cases) {
