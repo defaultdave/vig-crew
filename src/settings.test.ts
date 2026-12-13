@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { parseSettings } from './settings.ts';
 
 const example = JSON.parse(readFileSync(new URL('../settings.example.json', import.meta.url), 'utf8'));
@@ -10,15 +12,18 @@ test('the checked-in example parses', () => {
 });
 
 test('defaults fill poll and day hours', () => {
-  const s = parseSettings({ who: { login: 'me' }, watch: { repos: ['a/b'] } });
-  assert.deepEqual([s.who.teams, s.watch.pollMinutes, s.watch.dayHours], [[], { day: 5, night: 30 }, { start: 8, end: 19 }]);
+  const s = parseSettings({ who: { login: 'me' }, state: { dir: '~/somewhere' }, watch: { repos: ['a/b'] } });
+  assert.equal(s.state.dir, join(homedir(), 'somewhere'));
+  assert.deepEqual([s.who.teams, s.watch.pollMinutes, s.watch.dayHours, s.watch.stalledHours], [[], { day: 5, night: 30 }, { start: 8, end: 19 }, 24]);
 });
 
 test('every problem is reported at once', () => {
   const cases: [unknown, RegExp[]][] = [
-    [{ who: {}, watch: { repos: [] } }, [/who.login/, /watch.repos/]],
+    [{ who: {}, watch: { repos: [] } }, [/who.login/, /state.dir/, /watch.repos/]],
     [{ who: { login: 'me', teams: ['nope'] }, watch: { repos: ['bad repo'] } }, [/who.teams/, /"bad repo"/]],
-    [{ who: { login: 'me' }, watch: { repos: ['a/b'], pollMinutes: { day: 0, night: 5 }, dayHours: { start: 20, end: 8 } } }, [/pollMinutes/, /dayHours/]],
+    [{ who: { login: 'me' }, watch: { repos: ['a/b'], pollMinutes: { day: 0, night: 5 }, dayHours: { start: 20, end: 8 }, stalledHours: 0 } }, [/pollMinutes/, /dayHours/, /stalledHours/]],
+    // Wrong types that JavaScript would coerce into passing: a boolean, a numeric string, a one-item array, a nested list.
+    [{ who: { login: 'me', teams: [['o/t']] }, watch: { repos: [['a/b']], pollMinutes: { day: '5', night: 5 }, dayHours: { start: [8], end: 19 }, stalledHours: true } }, [/who.teams/, /watch.repos/, /pollMinutes/, /dayHours/, /stalledHours/]],
   ];
   for (const [input, patterns] of cases) {
     assert.throws(() => parseSettings(input), (e: Error) => patterns.every((p) => p.test(e.message)));
