@@ -3,21 +3,28 @@ on:
   pull_request:
   push:
     branches: [main]
-permissions:
-  contents: read
+permissions: {}
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # Matrix legs show as `check (ubuntu-latest)` and `check (macos-latest)`; those are the required-check names.
   check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    name: check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 25
           cache: npm
@@ -33,7 +40,9 @@ jobs:
           npm run typecheck
           npm test
       # The private list is an optional repo secret. Without it (or on a fork PR) only the generic patterns run.
+      # Linux only: the check reads text and git history, so a second OS adds nothing.
       - name: names
+        if: runner.os == 'Linux'
         env:
           NAMES_LIST: ${{ secrets.NAMES_LIST }}
           EVENT: ${{ github.event_name }}

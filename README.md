@@ -25,7 +25,11 @@ Node 24 or later.
     npm test
     npm run names
 
-`npm run lint` is oxlint (correctness rules, warnings denied; config in `.oxlintrc.json`). CI runs these on every PR as one job, `check`, with the names check last. The monitor under `tools/monitor` has its own `package.json`, so CI also runs `npm ci`, `npm run typecheck` and `npm test` there (the monitor's step runs before the names check).
+`npm run lint` is oxlint (correctness rules, warnings denied; config in `.oxlintrc.json`). CI runs these on every PR as one job, `check`, with the names check last (the names check runs on Linux only). The monitor under `tools/monitor` has its own `package.json`, so CI also runs `npm ci`, `npm run typecheck` and `npm test` there (the monitor's step runs before the names check).
+
+### CI
+
+Every PR and push to `main` runs: `check (ubuntu-latest)` and `check (macos-latest)` (type check, lint, tests, monitor, and names on Linux), `lint-workflows` (actionlint and zizmor over `.github/`), `analyze (javascript-typescript)` (CodeQL, also weekly), and `dependency-review` (fails on a high-severity advisory in a changed dependency). Dependabot opens weekly updates for npm (root and `tools/monitor`) and GitHub Actions. `NAMES_LIST` is an optional repository secret the owner sets; without it the names check runs the generic patterns only.
 
 ### Names check
 
