@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { dirname } from 'node:path';
 
 const MARK = '# vig-crew names check';
-export const HOOK = `#!/bin/sh\n${MARK}\nexec npm run --silent names\n`;
+export const HOOK = `#!/bin/sh\n${MARK}\nexec npm run --silent names -- --pre-push\n`;
 
 /** Writes the pre-push hook at `path`. A hook this repo did not write is left alone. */
 export function installHook(path: string): 'installed' | 'updated' | 'foreign' {

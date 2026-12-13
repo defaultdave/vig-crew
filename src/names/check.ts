@@ -9,10 +9,21 @@ export type Finding = { where: string; line: number; rule: string };
 /** What a finding says. It never repeats the match: CI logs of a public repo are public too. */
 export const GENERIC = 'home path or email address';
 
-const HOME_PATH = /\/(?:Users|home)\/[A-Za-z0-9._-]+\//;
-const EMAIL = /([A-Za-z0-9._%+-]+)@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})/g;
-/** Addresses that name nobody: a `noreply` sender, and the reserved example domains. */
-const NAMELESS = (local: string, domain: string): boolean => /^noreply$/i.test(local) || /^example\.(?:com|org|net)$/i.test(domain);
+/** A home directory, with or without what follows it: `/Users/<name>`, `/home/<name>`, `C:\\Users\\<name>`. A `<name>` placeholder passes. */
+const HOME_PATH = /(?:(?<![\w.-])\/(?:Users|home)\/|\b[A-Za-z]:\\Users\\)[A-Za-z0-9._-]+/;
+/** The first label of the domain starts with a letter, so `pkg@1.0.0-alpha.beta` is a version, not an address. */
+const EMAIL = /([A-Za-z0-9._%+-]+)@((?:[A-Za-z][A-Za-z0-9-]*\.)+[A-Za-z]{2,})/g;
+/**
+ * Addresses that name nobody: a `noreply` sender, GitHub's `noreply.github.com` and
+ * `users.noreply.github.com` (which co-author trailers use), `support@github.com` (bot sign-offs),
+ * the `git` user of a remote (`git@host:org/repo`), and the reserved example domains.
+ */
+const NAMELESS = (local: string, domain: string): boolean =>
+  /^noreply$/i.test(local) ||
+  local === 'git' ||
+  /^support@github\.com$/i.test(`${local}@${domain}`) ||
+  /(^|\.)noreply\.github\.com$/i.test(domain) ||
+  /^example\.(?:com|org|net)$/i.test(domain);
 
 /** One term per line; blank lines and lines starting with `#` are comments. */
 export function parseTerms(text: string): string[] {

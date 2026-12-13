@@ -51,9 +51,9 @@ Decisions made while settling the brief are in the plan's decision log.
 | R14 | 8 | Build on the home machine first | RFC opening paragraph; plan decision log; plan step 12 (work comes last) |
 | R15 | 8 | Tokens on the subscription are fine at home | plan decision log; the cost log still runs (RFC 4, 5.5, 5.7 `caps`; plan step 4) |
 | R16 | 9 | Alerts: Mac notification, file, Slack when away | RFC 5.4 (default alert), 5.5, 5.7 `alerts`, 9.2 and 9.8 (answered); plan step 2 |
-| R17 | 10 | Public repo with own GitHub CI | RFC 5.9, 9.10 (answered; not built: #14); plan step 0 |
+| R17 | 10 | Public repo with own GitHub CI | RFC 5.9, 9.10 (answered; built except the ruleset, which the owner runs: README); `npm run lint`, `npm run names` and CI job `check`; plan step 0 |
 | R18 | 11 | Ingest into company workflow at work | RFC 2.7, 4 (work overlay), 5.7; plan step 12 |
-| R19 | 12 | Company agnostic; settings decide behaviour | RFC 2.7, 5.7, 9.10 (answered; not built: #14); plan step 0 (settings example), step 1 (reads settings), step 12 |
+| R19 | 12 | Company agnostic; settings decide behaviour | RFC 2.7, 5.7, 5.9, 9.10 (answered; names check built: `npm run names`, CI, pre-push hook); plan step 0 (settings example), step 1 (reads settings), step 12 |
 | R20 | 13 | Hone it on personal projects, like vig | RFC 5.9; plan steps 3, 4 (Ramble) |
 | R21 | 14 | Combine everything already built | RFC 4; plan step 11, and each lane step for the pieces it calls |
 | R22 | 15 | Throughput target in points per sprint, set by the owner | RFC 2.8, 5.7 `measure`, 8, 9.5 (open); plan step 2 (baseline), step 10 (target) |
@@ -73,7 +73,7 @@ A row is only as good as the gate that would fail if it were quietly not built. 
 - R9, R10: at home nudge drafts and reviewer picks are checked on fixtures only (step 5); live at step 12.
 - R5: nothing checks that a step marked "no" calls no model until step 4's test that only the wrapper starts the model CLI.
 - R13: step 7's gate names the stand-in repo, which is still an open question (RFC 9.1).
-- R19: nothing checks that the code and fixtures name nothing private until a names check exists (RFC 9.10).
+- R19: the names check finds only what the private list and the generic patterns hold; a name in neither passes. It is as good as the list (RFC 5.9).
 - R26: what starts a lane without the owner is open (RFC 9.7).
 - R28: the RFC still lists a long-lived orchestrator chat as a non-goal; #22 amends it. Nothing checks that the hand-run workflow still installs the same until step 11's gate.
 - R29: the lead and planning issues have no step and no gate yet.

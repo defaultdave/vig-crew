@@ -29,9 +29,18 @@ jobs:
       - name: names
         env:
           NAMES_LIST: ${{ secrets.NAMES_LIST }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
         run: |
           if [ -n "$NAMES_LIST" ]; then
             printf '%s\n' "$NAMES_LIST" > "$RUNNER_TEMP/names.txt"
             export VIG_CREW_NAMES_LIST="$RUNNER_TEMP/names.txt"
           fi
-          npm run names -- --base origin/main
+          # A PR is checked against main; a push is checked from the commit before it (all zeros: a new branch).
+          BASE=origin/main
+          if [ "$EVENT" = push ]; then
+            BASE="$BEFORE"
+            case "$BASE" in ''|*[!0]*) ;; *) BASE=HEAD~1 ;; esac
+            git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=HEAD~1
+          fi
+          npm run names -- --base "$BASE"

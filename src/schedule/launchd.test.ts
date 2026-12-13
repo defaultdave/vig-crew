@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { LABEL, jobNode, jobPath, plist } from './launchd.ts';
 
 test('the job runs a tick at the interval in settings, with each argument as its own string, escaped for XML', () => {
-  const text = plist({ node: '/usr/local/bin/node', script: '/repo/src/schedule/cli.ts', settingsPath: '/home/a&b/<settings>.json', stateDir: null, tickSeconds: 90, logDir: '/state/logs', path: '/opt/bin:/usr/bin' });
+  const text = plist({ node: '/usr/local/bin/node', script: '/repo/src/schedule/cli.ts', settingsPath: '/cfg/a&b/<settings>.json', stateDir: null, tickSeconds: 90, logDir: '/state/logs', path: '/opt/bin:/usr/bin' });
   assert.match(text, new RegExp(`<key>Label</key><string>${LABEL}</string>`));
-  assert.match(text, /<array><string>\/usr\/local\/bin\/node<\/string><string>\/repo\/src\/schedule\/cli\.ts<\/string><string>tick<\/string><string>--settings<\/string><string>\/home\/a&amp;b\/&lt;settings&gt;\.json<\/string><\/array>/);
+  assert.match(text, /<array><string>\/usr\/local\/bin\/node<\/string><string>\/repo\/src\/schedule\/cli\.ts<\/string><string>tick<\/string><string>--settings<\/string><string>\/cfg\/a&amp;b\/&lt;settings&gt;\.json<\/string><\/array>/);
   assert.match(plist({ node: '/n', script: '/s', settingsPath: '/c', stateDir: '/elsewhere', tickSeconds: 60, logDir: '/l', path: '/p' }), /<string>\/c<\/string><string>--state<\/string><string>\/elsewhere<\/string><\/array>/);
   assert.match(text, /<key>StartInterval<\/key><integer>90<\/integer>/);
   assert.match(text, /<key>PATH<\/key><string>\/opt\/bin:\/usr\/bin<\/string>/);
