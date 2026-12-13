@@ -9,6 +9,7 @@
     "test": "node --test 'src/**/*.test.ts'",
     "check": "tsc --noEmit",
     "poll": "node src/poll/cli.ts",
+    "baseline": "node src/baseline/cli.ts",
     "notify": "node src/notify/cli.ts",
     "tick": "node src/schedule/cli.ts tick",
     "schedule": "node src/schedule/cli.ts",
