@@ -35,6 +35,8 @@ Unattended overnight building, the centre of the earlier plan, performed worst a
 
 What already exists and becomes part of vig-crew:
 
+Every piece of the private repo has a mark (move, overlay, retire) in [docs/inventory.md](inventory.md), which also maps each row below to its marks.
+
 | Piece | Today | Role in vig-crew |
 |---|---|---|
 | Agents: `pm`, `senior`, `review`, `qa`, `tech-pm`, `pr-manager`, the narrow checkers, the Council | vig `global/agents` | The crew. Called by lanes, not by a chat that runs everything |
