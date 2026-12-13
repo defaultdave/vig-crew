@@ -4,7 +4,7 @@ One home for a whole ecosystem of agent work: the crew of agents, skills, workfl
 
 ## Pick up here
 
-1. Read `docs/plan.md`: the "Now" line and the step table say where things stand.
+1. Read `docs/plan.md`: the "Now" line, "Where the work is tracked" and the step table say where things stand. Issues on this repo are the work list (`gh issue list --milestone "<name>"`); pick the next one from the order of work there.
 2. Read `docs/rfc.md` for what and why. `docs/trace.md` maps the brief to both. `docs/carry-over.md` maps the earlier Night Shift plan onto this one and lists known gaps.
 3. Work one step at a time. Do not start a step past an open gate.
 
@@ -17,6 +17,7 @@ One home for a whole ecosystem of agent work: the crew of agents, skills, workfl
 - State lives in the folder named in settings (`state.dir`), outside the repo, written by scripts only. Never hand-edit it.
 - Tests: `node --test`. Table-driven, one test per behaviour. Keep counts small.
 - Log every decision in `docs/plan.md`, and recheck `docs/trace.md` after it.
+- Work is an issue; a decision is a row in the plan's log. Name the issue in the PR that closes it.
 
 ## Commands
 

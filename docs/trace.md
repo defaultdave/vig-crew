@@ -23,6 +23,12 @@ The brief, restated as requirements, then each item linked to where it is handle
 17. Prove changes are right: reproduce bugs, show before and after with screenshots and video.
 18. The repo is the whole ecosystem of agent work, not a PR watcher.
 
+Added 2026-12-13, when the work was organised:
+
+19. One home for all of it, tracked as issues like the owner's other projects.
+20. The hand-run ticket workflow stays: building the owner's own tickets, not only PRs, messages and new tickets.
+21. It serves an engineer who also leads: planning projects, managing other engineers, reviewing, and doing their own work.
+
 Decisions made while settling the brief are in the plan's decision log.
 
 ## Trace
@@ -45,9 +51,9 @@ Decisions made while settling the brief are in the plan's decision log.
 | R14 | 8 | Build on the home machine first | RFC opening paragraph; plan decision log; plan step 12 (work comes last) |
 | R15 | 8 | Tokens on the subscription are fine at home | plan decision log; the cost log still runs (RFC 4, 5.5, 5.7 `caps`; plan step 4) |
 | R16 | 9 | Alerts: Mac notification, file, Slack when away | RFC 5.4 (default alert), 5.5, 5.7 `alerts`, 9.2 and 9.8 (answered); plan step 2 |
-| R17 | 10 | Public repo with own GitHub CI | RFC 5.9, 9.10 (open: lint, ruleset); plan step 0 |
+| R17 | 10 | Public repo with own GitHub CI | RFC 5.9, 9.10 (answered; not built: #14); plan step 0 |
 | R18 | 11 | Ingest into company workflow at work | RFC 2.7, 4 (work overlay), 5.7; plan step 12 |
-| R19 | 12 | Company agnostic; settings decide behaviour | RFC 2.7, 5.7, 9.10 (open: names check); plan step 0 (settings example), step 1 (reads settings), step 12 |
+| R19 | 12 | Company agnostic; settings decide behaviour | RFC 2.7, 5.7, 9.10 (answered; not built: #14); plan step 0 (settings example), step 1 (reads settings), step 12 |
 | R20 | 13 | Hone it on personal projects, like vig | RFC 5.9; plan steps 3, 4 (Ramble) |
 | R21 | 14 | Combine everything already built | RFC 4; plan step 11, and each lane step for the pieces it calls |
 | R22 | 15 | Throughput target in points per sprint, set by the owner | RFC 2.8, 5.7 `measure`, 8, 9.5 (open); plan step 2 (baseline), step 10 (target) |
@@ -55,6 +61,9 @@ Decisions made while settling the brief are in the plan's decision log.
 | R24 | 17 | Prove changes: bug repro, before and after, screenshots and video | RFC 2.1, 5.2; plan steps 3, 4, 8 |
 | R25 | 18 | The whole ecosystem of agent work, not a PR watcher | RFC title, 4; plan step 11 |
 | R26 | 14 | An autonomous team that moves the owner's work along | RFC opening paragraph, 2.5, 5 (events feed the lanes; code-writing lanes wait for the owner), 5.6, 9.7 (open); plan step 9 |
+| R27 | 19 | One home, tracked as issues | Plan "Where the work is tracked", decision log; issues #18 to #21, #53 |
+| R28 | 20 | The hand-run ticket workflow stays | RFC 4 (skills used by hand); plan decision log (both stand); issues #22 to #31 |
+| R29 | 21 | Serves an engineer who also leads | Plan step 5 (tracker adapter), step 10; issues #42 to #51 |
 
 ## Rows no gate would catch yet
 
@@ -66,3 +75,5 @@ A row is only as good as the gate that would fail if it were quietly not built. 
 - R13: step 7's gate names the stand-in repo, which is still an open question (RFC 9.1).
 - R19: nothing checks that the code and fixtures name nothing private until a names check exists (RFC 9.10).
 - R26: what starts a lane without the owner is open (RFC 9.7).
+- R28: the RFC still lists a long-lived orchestrator chat as a non-goal; #22 amends it. Nothing checks that the hand-run workflow still installs the same until step 11's gate.
+- R29: the lead and planning issues have no step and no gate yet.
