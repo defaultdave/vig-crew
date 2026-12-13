@@ -88,9 +88,16 @@ export type PollEvent = {
 /** How one repo fared in a run. */
 export type RepoResult = { repo: string; result: 'ok' | 'could_not_run'; reason?: Reason; open: number; kept: number };
 
-/** One line of `runs.jsonl`: how a run ended. Never absent, so a failed poll cannot pass for a quiet one. */
+/**
+ * One line of `runs.jsonl`: how a run ended. Never absent, so a failed poll cannot pass for a quiet one.
+ * The schedule writes a line too, for a window it missed (RFC 5.10).
+ */
 export type RunRecord = {
-  lane: 'poll';
+  lane: 'poll' | 'schedule';
+  /** For a missed window: when the last poll before the gap ran. */
+  since?: string;
+  /** For a schedule line: what happened, in a few words for the desk. */
+  message?: string;
   at: string;
   ms: number;
   result: 'ok' | 'could_not_run';

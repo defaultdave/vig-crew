@@ -24,3 +24,4 @@ One home for a whole ecosystem of agent work: the crew of agents, skills, workfl
 - `npm run check`: type check
 - `npm run poll`: one poll of the watched repos (`npm run poll -- --settings <file> --state <folder>`)
 - `npm run notify`: alert what is new since the last run and redraw `desk.md` (same options)
+- `npm run tick`: one scheduled tick (poll if due, then notify); `npm run schedule -- print|install|uninstall` manages its launchd job

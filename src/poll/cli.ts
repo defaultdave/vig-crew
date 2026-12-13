@@ -5,13 +5,14 @@
 import { parseArgs } from 'node:util';
 import { createGh } from '../gh.ts';
 import { defaultPath, loadSettings } from '../settings.ts';
+import { withLock } from '../schedule/lock.ts';
 import { recordNoStart, runPoll } from './poll.ts';
 
 // Known only once settings are read; a poll that cannot read them has nowhere to record that.
 let stateDir: string | undefined = process.env.VIG_CREW_STATE;
 
 /** Settings and arguments, or `null` once their failure is recorded. */
-function start(): { settings: ReturnType<typeof loadSettings>; stateDir: string } | null {
+async function start(): Promise<{ settings: ReturnType<typeof loadSettings>; stateDir: string } | null> {
   try {
     const { values } = parseArgs({ options: { settings: { type: 'string' }, state: { type: 'string' } } });
     stateDir = values.state ?? stateDir;
@@ -20,19 +21,23 @@ function start(): { settings: ReturnType<typeof loadSettings>; stateDir: string 
   } catch (e) {
     // Settings or arguments that cannot be read are a "could not run" too, not a silent exit.
     const message = e instanceof Error ? e.message : String(e);
-    if (stateDir) recordNoStart(stateDir, 'bad_settings', message, new Date());
+    const dir = stateDir;
+    if (dir) await withLock(dir, 'poll', new Date(), () => recordNoStart(dir, 'bad_settings', message, new Date()));
     console.error(`poll could not run: ${message}`);
     process.exitCode = 1;
     return null;
   }
 }
 
-const ready = start();
+const ready = await start();
 // runPoll records its own failure (a state folder it cannot write); here it is only reported.
 if (ready) try {
-  const run = runPoll({ settings: ready.settings, stateDir: ready.stateDir, gh: createGh(), now: () => new Date() });
-  const kept = run.repos.reduce((n, r) => n + r.kept, 0);
-  if (run.result === 'ok') {
+  const run = await withLock(ready.stateDir, 'poll', new Date(), () => runPoll({ settings: ready.settings, stateDir: ready.stateDir, gh: createGh(), now: () => new Date() }));
+  const kept = run === 'held' ? 0 : run.repos.reduce((n, r) => n + r.kept, 0);
+  if (run === 'held') {
+    console.error('poll did not start: another run holds the lock');
+    process.exitCode = 1;
+  } else if (run.result === 'ok') {
     console.log(`poll ok: ${run.repos.length} repos, ${kept} PRs kept, ${run.events} new events`);
   } else {
     const where = run.repos.filter((r) => r.result === 'could_not_run').map((r) => `${r.repo} (${r.reason})`);

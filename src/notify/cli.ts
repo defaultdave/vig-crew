@@ -8,6 +8,7 @@ import { defaultPath, loadSettings } from '../settings.ts';
 import { isAway } from './away.ts';
 import { keychain } from './keychain.ts';
 import { macNotifier } from './mac.ts';
+import { withLock } from '../schedule/lock.ts';
 import { runNotify } from './notify.ts';
 import { slackSender } from './slack.ts';
 
@@ -17,9 +18,12 @@ try {
   const stateDir = values.state ?? process.env.VIG_CREW_STATE ?? settings.state.dir;
   const route = settings.alerts.chat;
   const chat = route ? slackSender(() => keychain(route.keychainItem)) : null;
-  const r = await runNotify({ settings, stateDir, send: macNotifier(), chat, away: () => isAway(settings.alerts.idleMinutes), now: () => new Date() });
+  const r = await withLock(stateDir, 'notify', new Date(), () => runNotify({ settings, stateDir, send: macNotifier(), chat, away: () => isAway(settings.alerts.idleMinutes), now: () => new Date() }));
   const desk = join(stateDir, 'desk.md');
-  if (r.failures.length > 0) {
+  if (r === 'held') {
+    console.error('notify did not start: another run holds the lock');
+    process.exitCode = 1;
+  } else if (r.failures.length > 0) {
     console.error(`notify: desk drawn at ${desk}, but: ${r.failures.join('; ')}`);
     process.exitCode = 1;
   } else {

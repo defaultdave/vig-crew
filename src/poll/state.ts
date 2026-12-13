@@ -1,7 +1,8 @@
 /**
  * Everything the lanes read and write in the state folder, in one place (RFC 5.3).
  * Files only; no other module touches the state folder. The poll writes the
- * logs and snapshots; notify only reads them, and writes `desk.md` and `notify.json`.
+ * logs and snapshots; notify only reads them, and writes `desk.md` and `notify.json`; the
+ * schedule holds `lock.json` while a run works, and a start that finds it held writes `held.jsonl`.
  *
  * Order matters. A repo's events, its next snapshots and its first-read mark
  * are first written together to a journal (`pending.json`). Then the events are
@@ -13,7 +14,7 @@
  * Every write is flushed to disk before the next one starts, so a power loss
  * cannot leave a later write on disk and an earlier one lost.
  */
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { EVENT_TYPES } from './types.ts';
 import type { EventType, PollEvent, PollState, PrSnapshot, RunRecord } from './types.ts';
@@ -212,7 +213,9 @@ export function readEvents(stateDir: string): PollEvent[] {
 
 /** Every whole run line, oldest first. Read only, as {@link readEvents}. */
 export function readRuns(stateDir: string): RunRecord[] {
-  return readLog(join(stateDir, 'runs.jsonl')).lines.filter(isRun) as RunRecord[]; // shape checked by isRun
+  const lines = [...readLog(join(stateDir, 'runs.jsonl')).lines, ...readLog(join(stateDir, 'held.jsonl')).lines];
+  const runs = lines.filter(isRun) as RunRecord[]; // shape checked by isRun
+  return runs.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
 /** How one alert channel stands: its last failure, and the events it still owes. */
@@ -258,6 +261,92 @@ export function readNotifyState(stateDir: string): NotifyState | null {
 /** Replaces `notify.json` whole. */
 export function writeNotifyState(stateDir: string, state: NotifyState): void {
   writeWhole(join(stateDir, NOTIFY), state);
+}
+
+/** Who holds the lock: the process and when it took it. */
+export type LockHolder = { pid: number; since: string };
+
+const LOCK = 'lock.json';
+/** Held only for the moment a stale lock is broken, so two starts cannot both break it. */
+const BREAKING = 'lock.breaking';
+
+/**
+ * Creates `name` holding `holder`, only if absent. The text is written to a file of its own and
+ * then linked in, so the lock is never seen half written.
+ * @returns whether this call created it
+ */
+function publish(stateDir: string, name: string, holder: LockHolder): boolean {
+  const tmp = join(stateDir, `${name}.${holder.pid}.tmp`);
+  writeSynced(tmp, `${JSON.stringify(holder)}\n`, 'w');
+  try {
+    linkSync(tmp, join(stateDir, name));
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    throw e;
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+/** The holder written in `name`, `pid` 0 when it cannot be read, or `null` when there is none. */
+function holderOf(stateDir: string, name: string): LockHolder | null {
+  if (!existsSync(join(stateDir, name))) return null;
+  const raw = readJson(join(stateDir, name));
+  return isRecord(raw) && typeof raw.pid === 'number' && typeof raw.since === 'string' ? { pid: raw.pid, since: raw.since } : { pid: 0, since: 'unknown' };
+}
+
+const sameHolder = (a: LockHolder | null, b: LockHolder): boolean => a !== null && a.pid === b.pid && a.since === b.since;
+
+/**
+ * Takes the single-run lock (RFC 5.10). Created only if absent, so two starts cannot both hold it.
+ * A lock whose process is gone, that cannot be read, or older than `limitMs`, is broken and taken
+ * over. Breaking happens under a second lock and only after the stale lock is read again, so a
+ * start never removes a lock another start has just taken.
+ * @param alive says whether a process id still runs; tests pass a fake
+ * @returns `taken`, with the holder it broke if any, or `held` with the holder that still runs
+ */
+export function takeLock(stateDir: string, now: Date, limitMs: number, alive: (pid: number) => boolean): { taken: true; broke: LockHolder | null } | { taken: false; holder: LockHolder } {
+  mkdirSync(stateDir, { recursive: true });
+  const mine: LockHolder = { pid: process.pid, since: now.toISOString() };
+  const live = (h: LockHolder): boolean => h.pid > 0 && alive(h.pid) && now.getTime() - Date.parse(h.since) < limitMs;
+  if (publish(stateDir, LOCK, mine)) return { taken: true, broke: null };
+  const holder = holderOf(stateDir, LOCK) ?? { pid: 0, since: 'unknown' };
+  if (live(holder)) return { taken: false, holder };
+  if (!publish(stateDir, BREAKING, mine)) {
+    // Another start is breaking it. A breaker that was killed in that moment is cleared for the next start.
+    const breaker = holderOf(stateDir, BREAKING);
+    if (breaker && !live(breaker)) rmSync(join(stateDir, BREAKING), { force: true });
+    return { taken: false, holder };
+  }
+  try {
+    const again = holderOf(stateDir, LOCK);
+    if (again !== null && !sameHolder(again, holder)) return { taken: false, holder: again };
+    rmSync(join(stateDir, LOCK), { force: true });
+    if (publish(stateDir, LOCK, mine)) return { taken: true, broke: holder };
+    return { taken: false, holder: holderOf(stateDir, LOCK) ?? holder };
+  } finally {
+    rmSync(join(stateDir, BREAKING), { force: true });
+  }
+}
+
+/**
+ * Records a line from a start that found the lock held. It goes to `held.jsonl`, which only such
+ * starts write, so it cannot clash with the run that holds the lock; {@link readRuns} reads both.
+ */
+export function noteWithoutLock(stateDir: string, run: RunRecord): void {
+  mkdirSync(stateDir, { recursive: true });
+  writeSynced(join(stateDir, 'held.jsonl'), `${JSON.stringify(run)}\n`, 'a');
+}
+
+/** Who holds the lock now, or `null` when no one does. */
+export function readLockHolder(stateDir: string): LockHolder | null {
+  return holderOf(stateDir, LOCK);
+}
+
+/** Gives the lock back, if this process still holds it. */
+export function dropLock(stateDir: string): void {
+  if (holderOf(stateDir, LOCK)?.pid === process.pid) rmSync(join(stateDir, LOCK), { force: true });
 }
 
 /** Replaces `desk.md` whole, so the owner never opens one half written. */

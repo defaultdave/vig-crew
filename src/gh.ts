@@ -19,7 +19,9 @@ export type Reason =
   | 'bad_answer'
   | 'bad_settings'
   | 'state_unwritable'
-  | 'too_many';
+  | 'too_many'
+  | 'locked'
+  | 'missed_window';
 
 /** A call that could not be answered, with its reason. */
 export class GhError extends Error {
