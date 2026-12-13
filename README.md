@@ -48,3 +48,7 @@ Optional. Install it from `npm run setup`, or with:
     npm run schedule -- install
 
 This writes a launchd job (`~/Library/LaunchAgents/vig-crew.tick.plist`) that starts a tick every `schedule.tickSeconds` seconds (60 by default, and no longer than the shortest poll interval) while the Mac is awake. A tick reads settings each time, so a change to settings takes effect at the next tick; reinstall only to change the seconds between ticks. A tick polls when the day or night interval in settings has passed, then runs notify; each step has a time limit. A tick holds a lock for its whole run, and a poll or notify started by hand takes the same lock, so the two never overlap; a start that finds it held says so on the desk and stops. A gap longer than twice the interval (the Mac asleep, say) shows on the desk as a missed window. The job's own output, kept only when a step fails, is in `logs/tick.log` in the state folder. `npm run schedule -- print` shows the job without installing it; `npm run schedule -- uninstall` removes it.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
