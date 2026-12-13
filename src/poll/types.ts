@@ -104,6 +104,11 @@ export type RunRecord = {
 export type PollState = {
   /** When each repo had its first full read; before that, a read is a baseline and fires nothing. */
   firstRead: Record<string, string>;
+  /**
+   * Repos with a first read that a poll found no longer watched, and when. Watched again,
+   * such a repo's next full read is a baseline: what changed while it was away fires nothing.
+   */
+  away: Record<string, string>;
   /** Outages still open, by repo or `*`, so `could_not_run` fires once per outage. */
   outages: Record<string, { reason: Reason; since: string }>;
 };

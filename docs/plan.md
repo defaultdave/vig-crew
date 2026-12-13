@@ -8,8 +8,9 @@ Pick up here:
 
 | What | State | Who |
 |---|---|---|
-| PR 1, the audit and the amended docs | open, CI green | owner to review and merge |
-| PR 2, poll, stacked on PR 1 | open, CI green | owner to review and merge after PR 1 |
+| PR 1, the audit and the amended docs | merged 2026-12-13 | owner |
+| PR 2, poll | merged 2026-12-13 | owner |
+| A repo watched again after a gap is quiet | branch `claude/quiet-rewatch`, reviewed, PR to follow | owner to review and merge |
 | Step 1 gate | open | owner runs `npm run poll` with their own settings file, which must now name `state.dir`, and agrees with what it kept |
 | Lint, a ruleset on `main`, a names check (RFC 9.10) | asked, not answered | owner. Suggested: oxlint, since the usual TypeScript lint plugin does not accept this compiler version yet; a ruleset that needs a PR and a green check; a names check in CI and before push |
 | A licence file | asked, not answered | owner |
@@ -17,7 +18,7 @@ Pick up here:
 | Bot comments: desk only, no notification | suggested for step 2, not answered | owner |
 | Build steps 7 and 8, or use the vendor features that overlap | compare on a real PR before step 7 | owner |
 
-A second review of poll (2026-12-12) confirmed 17 of 19 findings, and each is fixed on PR 2. The largest was that events and snapshots were written as two separate steps, so a kill between them could lose the next event. A repo's read is now journalled and applied as one unit (RFC 5.3). Every fix but two has a test that fails without it. The exceptions are the flush to disk, since a power loss cannot be simulated, and the close id of a PR GitHub no longer knows, which the journal already covers. A review of those fixes confirmed 2 of 3 findings, and both are fixed: a write that runs out of room now throws rather than leaving a file cut short, and a state folder that cannot be written is recorded as `state_unwritable`, not `bad_settings`. Step 2 starts once PR 2 is merged and the step 1 gate is closed.
+A second review of poll (2026-12-12) confirmed 17 of 19 findings, and each is fixed on PR 2. The largest was that events and snapshots were written as two separate steps, so a kill between them could lose the next event. A repo's read is now journalled and applied as one unit (RFC 5.3). Every fix but two has a test that fails without it. The exceptions are the flush to disk, since a power loss cannot be simulated, and the close id of a PR GitHub no longer knows, which the journal already covers. A review of those fixes confirmed 2 of 3 findings, and both are fixed: a write that runs out of room now throws rather than leaving a file cut short, and a state folder that cannot be written is recorded as `state_unwritable`, not `bad_settings`. Step 2 starts once the step 1 gate is closed.
 
 | Step | What | Model? | Gate (done when) | Stop rule | Status |
 |---|---|---|---|---|---|
@@ -116,3 +117,6 @@ When the answer to a decision is a name that is not already public (a workspace,
 | 2026-12-12 | gh's real offline wording and client timeouts count as `network`. More review requests than one page, or a next page with no cursor, are refused rather than read as whole. Settings check types before ranges | Claude, from the re-review |
 | 2026-12-12 | A state folder that cannot be written ends the run and is recorded as `could_not_run` with reason `state_unwritable` (RFC 5.3) | Claude, from the review of the fixes |
 | 2026-12-12 | Not changed: a repo watched again after a gap fires what changed while it was unwatched, as RFC 5.4 says. Whether old changes should be silenced after a gap is a question for the owner | Claude, from the re-review |
+| 2026-12-13 | PR 1 and PR 2 merged into `main` | owner |
+| 2026-12-13 | A repo watched again after a gap is quiet: a poll that finds a read repo no longer watched marks it away, and its next full read is a silent baseline (RFC 5.4). Overturns the row above | owner |
+| 2026-12-13 | A review of that change confirmed 1 of 5 findings: the read on return still carried CI and merge state from before the gap, so a recovery or conflict from the gap could fire a poll later. Fixed: that read is a first read in every field but the counter. Not changed: the away mark is lost with a lost poll.json, the same as before the change (RFC 5.4) | Claude, from the review |

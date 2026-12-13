@@ -24,17 +24,26 @@ const fakeGh = (world: World): Gh => (query, variables) => {
   throw new Error('unexpected query');
 };
 
+/** A state folder and a poll over it. `repos` is what settings watch from the next poll on. */
 function harness() {
   const stateDir = mkdtempSync(join(tmpdir(), 'vig-crew-poll-'));
-  const settings = parseSettings({ who: ME, state: { dir: stateDir }, watch: { repos: [REPO] } });
+  let repos = [REPO];
   let minute = 0;
-  const poll = (world: World) => runPoll({ settings, stateDir, gh: fakeGh(world), now: () => new Date(Date.UTC(2026, 0, 5, 9, minute++)) });
+  const poll = (world: World) => {
+    const settings = parseSettings({ who: ME, state: { dir: stateDir }, watch: { repos } });
+    return runPoll({ settings, stateDir, gh: fakeGh(world), now: () => new Date(Date.UTC(2026, 0, 5, 9, minute++)) });
+  };
   const lines = (file: string): Raw[] => {
     const path = join(stateDir, file);
     return existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Raw) : [];
   };
-  return { stateDir, poll, types: () => lines('events.jsonl').map((e) => e.type), lines };
+  const watch = (next: string[]): void => {
+    repos = next;
+  };
+  return { stateDir, poll, watch, types: () => lines('events.jsonl').map((e) => e.type), lines };
 }
+
+const OTHER = 'example-org/other';
 
 const failing = { statusCheckRollup: { state: 'FAILURE', contexts: { nodes: [{ __typename: 'CheckRun', name: 'check', conclusion: 'FAILURE' }] } } };
 
@@ -199,6 +208,55 @@ test('stored snapshots prove a first read even when its record is gone', () => {
   const h = harness();
   h.poll({ open: [rawPr()] });
   rmSync(join(h.stateDir, 'poll.json'));
+  h.poll({ open: [rawPr(failing)] });
+  assert.deepEqual(h.types(), ['ci_failed']);
+});
+
+test('a repo watched again after a poll that did not watch it is read silently once, then fires as before', () => {
+  const merged = rawPr({ state: 'MERGED', closedAt: '2026-01-05T08:00:00Z' });
+  const cases: [string, World, World, string[]][] = [
+    ['a PR still open changed', { open: [rawPr(failing)] }, { open: [rawPr()] }, ['ci_passed']],
+    ['a PR merged while away', { open: [], gone: [merged] }, { open: [rawPr({ ...failing, id: 'PR_2', number: 2 })] }, ['ci_failed']],
+  ];
+  for (const [name, back, after, fired] of cases) {
+    const h = harness();
+    h.poll({ open: [rawPr()] });
+    h.watch([OTHER]);
+    h.poll({ open: [] });
+    h.watch([REPO]);
+    h.poll(back);
+    assert.deepEqual(h.types(), [], `${name}: the read on return`);
+    h.poll(after);
+    assert.deepEqual(h.types(), fired, `${name}: a change after the return`);
+  }
+});
+
+test('a repo taken out of settings and put back between two polls never left', () => {
+  const h = harness();
+  h.poll({ open: [rawPr()] });
+  h.watch([OTHER]);
+  h.watch([REPO]);
+  h.poll({ open: [rawPr(failing)] });
+  assert.deepEqual(h.types(), ['ci_failed']);
+});
+
+test('a repo watched again whose first read back fails still owes a silent read', () => {
+  const h = harness();
+  h.poll({ open: [rawPr()] });
+  h.watch([OTHER]);
+  h.poll({ open: [] });
+  h.watch([REPO]);
+  h.poll({ open: [], failRepo: 'cannot_read' });
+  h.poll({ open: [rawPr(failing)] });
+  assert.deepEqual(h.types(), ['could_not_run']);
+});
+
+test('a poll.json written before repos could be away is read with none away', () => {
+  const h = harness();
+  h.poll({ open: [rawPr()] });
+  const old = JSON.parse(readFileSync(join(h.stateDir, 'poll.json'), 'utf8')) as Raw;
+  delete old.away;
+  writeFileSync(join(h.stateDir, 'poll.json'), JSON.stringify(old));
   h.poll({ open: [rawPr(failing)] });
   assert.deepEqual(h.types(), ['ci_failed']);
 });

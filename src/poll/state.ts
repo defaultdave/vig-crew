@@ -93,8 +93,10 @@ export function writeSnapshot(stateDir: string, snapshot: PrSnapshot): void {
 /** What the poll remembers about repos between runs. */
 export function readPollState(stateDir: string): PollState {
   const raw = readJson(join(stateDir, 'poll.json'));
-  if (!isRecord(raw) || !isRecord(raw.firstRead) || !isRecord(raw.outages)) return { firstRead: {}, outages: {} };
-  return { firstRead: raw.firstRead, outages: raw.outages } as PollState; // written only by writePollState below
+  if (!isRecord(raw) || !isRecord(raw.firstRead) || !isRecord(raw.outages)) return { firstRead: {}, away: {}, outages: {} };
+  // `away` came after the first poll.json files: one written before it has no repo away.
+  const away = isRecord(raw.away) ? raw.away : {};
+  return { firstRead: raw.firstRead, away, outages: raw.outages } as PollState; // written only by writePollState below
 }
 
 export function writePollState(stateDir: string, state: PollState): void {
