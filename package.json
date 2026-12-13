@@ -14,10 +14,14 @@
     "notify": "node src/notify/cli.ts",
     "tick": "node src/schedule/cli.ts tick",
     "schedule": "node src/schedule/cli.ts",
-    "setup": "node src/setup/cli.ts"
+    "setup": "node src/setup/cli.ts",
+    "lint": "oxlint . --deny-warnings",
+    "names": "node src/names/cli.ts",
+    "hooks": "node src/names/hooks-cli.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
+    "oxlint": "^1.97.0",
     "typescript": "7.0.2"
   }
 }

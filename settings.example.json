@@ -32,6 +32,9 @@
   "schedule": {
     "tickSeconds": 60
   },
+  "names": {
+    "listFile": "~/.config/vig-crew/names.txt"
+  },
   "baseline": {
     "windowDays": 28
   }

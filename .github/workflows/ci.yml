@@ -16,10 +16,31 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: 25
           cache: npm
       - run: npm ci
       - run: npm run check
+      - run: npm run lint
       - run: npm test
+      # The private list is an optional repo secret. Without it (or on a fork PR) only the generic patterns run.
+      - name: names
+        env:
+          NAMES_LIST: ${{ secrets.NAMES_LIST }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$NAMES_LIST" ]; then
+            printf '%s\n' "$NAMES_LIST" > "$RUNNER_TEMP/names.txt"
+            export VIG_CREW_NAMES_LIST="$RUNNER_TEMP/names.txt"
+          fi
+          # A PR is checked against main; a push is checked from the commit before it (all zeros: a new branch).
+          BASE=origin/main
+          if [ "$EVENT" = push ]; then
+            BASE="$BEFORE"
+            case "$BASE" in ''|*[!0]*) ;; *) BASE=HEAD~1 ;; esac
+            git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=HEAD~1
+          fi
+          npm run names -- --base "$BASE"

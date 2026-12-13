@@ -195,7 +195,11 @@ Code reads settings; beyond the stack in section 6 it never assumes a host, vend
 
 ### 5.9 Public repo, own CI
 
-The repo is public on GitHub. Its own CI (GitHub Actions) runs the type check and the tests on every PR; lint is promised and not set up yet (section 9). vig-crew is built through PRs that vig-crew itself watches and later proves, so it is honed on its own work and on Ramble, the practice app for the proof lane.
+The repo is public on GitHub. Its own CI (GitHub Actions) runs one job, `check`, on every PR and every push to `main`: the type check, lint (oxlint, correctness rules, warnings denied), the tests, and the names check.
+
+The names check (`npm run names`) fails when a tracked file or a commit message on the branch holds a forbidden term, or a commit on the branch added a line that did. The list of terms is not in the repo: it is a file outside it, named by `--list`, by `VIG_CREW_NAMES_LIST`, or by `names.listFile` in settings. CI has no such file, so it runs the generic patterns (a home directory, POSIX or Windows, and an email address except a `noreply` local part, `noreply.github.com` and `users.noreply.github.com`, `support@github.com`, the `git` user of a remote, and the reserved example domains) and says the private list was not loaded; if the repo secret `NAMES_LIST` is set, CI writes it to a temporary file and checks the terms too, and a fork PR, which gets no secrets, falls back to the generic patterns. A finding names the file and line and never repeats the match, because CI logs of a public repo are public. A list that is named and cannot be read fails the check. `npm run hooks` installs a pre-push hook that runs the check locally, with the private list, on the commits being pushed.
+
+A ruleset on `main` requires a PR and a passing `check`. GitHub settings are the owner's to change; the command is in the README. vig-crew is built through PRs that vig-crew itself watches and later proves, so it is honed on its own work and on Ramble, the practice app for the proof lane.
 
 ### 5.10 Could not run, and stopping
 
@@ -244,5 +248,5 @@ Each question holds only the step named beside it. An answered question stays in
 7. What may start a lane without the owner: which events, for which lanes, under which policy? Starting answer from the owner: the owner's own tickets are what start work; the detail comes later. Until it is settled, a lane that writes or runs code starts on the owner's command only. (step 9)
 8. Answered 2026-12-11: local lanes run only while the machine is on and awake, and that is accepted. A gap shows on the desk as a missed window (5.10); no other host is planned.
 9. Answered 2026-12-11: state lives in a local folder of the owner's choosing, named in settings (5.3, 5.7).
-10. Answered 2026-12-13: all three. A linter (oxlint, since the usual TypeScript linter does not yet accept TypeScript 7), a ruleset on `main` that requires a PR and a green check, and a names check in CI and before a push. None is built yet (5.9 still says what CI runs today).
+10. Answered 2026-12-13: all three. A linter (oxlint, since the usual TypeScript linter does not yet accept TypeScript 7), a ruleset on `main` that requires a PR and a green check, and a names check in CI and before a push. The linter and the names check are built (5.9); the ruleset waits for the owner to run the command in the README.
 11. Answered 2026-12-13: wanted at home, built before step 7. It is still needed before review tier 3, before any proof run on a PR the owner did not write, and before a code-writing lane runs unattended on the second machine.
