@@ -59,7 +59,7 @@ Each item comes back only when its condition is met, as a step with its own gate
 | Stack slots with leases, template databases | Two proof runs must run at once |
 | Draft PRs opened by the system; a publisher script | Written approval on the second machine; the split-runner shape in RFC 4 is proven again |
 | Two-way chat, outbox with send, ticket movement, free-text notes on an item, a fresh session from one item's files, PR labels as a transport | The reply grammar (step 9) has a clean record |
-| Tracker and chat digest | The work adapters exist (step 12) |
+| Tracker and chat digest | The second machine's adapters exist (step 12) |
 | Full weekly check, the self-improvement loop (at most 3 small diffs a week), the monthly prune | Step 9 has run for a week and there is data to check |
 | A check from off the machine that a run happened | The owner wants alerts while the machine is off |
 | Cloud sessions, self-hosted runners, more slots | The queue is the limit and review capacity is not |

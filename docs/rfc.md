@@ -1,7 +1,7 @@
 # RFC: vig-crew, one home for the whole agent ecosystem
 
 Status: approved in shape 2026-12-11; amended the same day by the audit against the earlier plan (see the plan's decision log); open questions in section 9
-vig-crew is the whole ecosystem of agent work in one place: the agents, skills, workflows, guards and scripts that today live across vig, its global layer and the work kit, plus the new lanes in this RFC. The goal is an autonomous team that moves your work along, honed on personal projects and taken to work through settings.
+vig-crew is the whole ecosystem of agent work in one place: the agents, skills, workflows, guards and scripts that today live across vig, its global layer and the work kit, plus the new lanes in this RFC. The goal is an autonomous team that moves your work along, honed on personal projects and taken to the second machine through settings.
 
 The PR watcher and the proof lane are the first new pieces, because they are what front-end work lacks most. They are not the scope.
 

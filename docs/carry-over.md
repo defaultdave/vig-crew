@@ -11,7 +11,7 @@ Where the audit found a line that pointed at something the RFC or plan did not h
 | An overnight system; daytime stays as it is until a late stage | A daytime system that also runs overnight; night leans to planning, proof runs, review prep, fix-ups |
 | Centre: unattended builds that end in draft PRs | Centre: noticing (PR watch), proving (before/after evidence), preparing (reviews, fix-ups). Builds are a later lane |
 | Built on the second machine, home only for plumbing tests | Built and honed at home on personal projects, then ingested on the second machine through settings |
-| Tokens are scarce; a small fixed ceiling for anything that is not live work | Home tokens on the subscription are fine to spend; the cost log still runs, and ratios carry to work where totals do not |
+| Tokens are scarce; a small fixed ceiling for anything that is not live work | Home tokens on the subscription are fine to spend; the cost log still runs, and ratios carry to the second machine where totals do not |
 | A plan for one setup | One public repo that becomes the whole agent ecosystem; personal pieces in a private overlay |
 | Screenshots arrive at stage 3, reproduction and video at stage 4 | Proof is the top need and is built right after the watcher (plan steps 3-4) |
 | State kept outside every repo | The same: a local folder the owner names in settings (RFC 5.3) |
@@ -160,7 +160,7 @@ The home trap test stopped every push and PR attempt, by the push gate or, where
 
 ### Findings that shaped this
 
-Still binding: nothing has run scheduler to PR; checks that could not run were reported as passes; browser QA has never been dependable; prose rules recur, mechanisms hold; the orchestrating chat is the bill; cost tools undercount, so ratios are trusted over totals and home totals do not carry to work; unfiltered automation got switched off, so every lane needs a bar and a cap; small slices land.
+Still binding: nothing has run scheduler to PR; checks that could not run were reported as passes; browser QA has never been dependable; prose rules recur, mechanisms hold; the orchestrating chat is the bill; cost tools undercount, so ratios are trusted over totals and home totals do not carry to the second machine; unfiltered automation got switched off, so every lane needs a bar and a cap; small slices land.
 
 Also binding, and now placed: confidence is a list of things that were run (the review lane's levels, the draft gate); one writer per item, and more lanes only when the queue is the limit; review, not generation, is where work piles up (RFC 8 measures review rounds and time to approval); set-up mattered more than the model (preflight, the app's run settings); a command sandbox alone is no fence for unattended runs (tool lists now, the box later); proof media is for the reviewer and has no evidence behind it as a gate, so the gate is reproduction; a system that adds rules must also delete them.
 
