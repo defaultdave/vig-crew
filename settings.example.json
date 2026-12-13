@@ -34,5 +34,8 @@
   },
   "names": {
     "listFile": "~/.config/vig-crew/names.txt"
+  },
+  "baseline": {
+    "windowDays": 28
   }
 }

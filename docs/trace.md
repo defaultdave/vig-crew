@@ -14,7 +14,7 @@ The brief, restated as requirements, then each item linked to where it is handle
 8. Build and test on the home machine first; subscription tokens may be spent freely there.
 9. Alert by desktop notification and a desk file, with a Slack DM when the owner is away.
 10. Public repo, checked by its own GitHub CI.
-11. Ingestible into a company workflow on a work machine.
+11. Ingestible into a company workflow on the second machine.
 12. Company agnostic: settings decide how it behaves.
 13. Honed on personal projects, as vig was.
 14. Combines everything already built into an autonomous team that moves the owner's work along.
@@ -52,7 +52,7 @@ Decisions made while settling the brief are in the plan's decision log.
 | R15 | 8 | Tokens on the subscription are fine at home | plan decision log; the cost log still runs (RFC 4, 5.5, 5.7 `caps`; plan step 4) |
 | R16 | 9 | Alerts: Mac notification, file, Slack when away | RFC 5.4 (default alert), 5.5, 5.7 `alerts`, 9.2 and 9.8 (answered); plan step 2 |
 | R17 | 10 | Public repo with own GitHub CI | RFC 5.9, 9.10 (answered; built except the ruleset, which the owner runs: README); `npm run lint`, `npm run names` and CI job `check`; plan step 0 |
-| R18 | 11 | Ingest into company workflow at work | RFC 2.7, 4 (work overlay), 5.7; plan step 12 |
+| R18 | 11 | Ingest into company workflow on the second machine | RFC 2.7, 4 (the second machine's overlay), 5.7; plan step 12 |
 | R19 | 12 | Company agnostic; settings decide behaviour | RFC 2.7, 5.7, 5.9, 9.10 (answered; names check built: `npm run names`, CI, pre-push hook); plan step 0 (settings example), step 1 (reads settings), step 12 |
 | R20 | 13 | Hone it on personal projects, like vig | RFC 5.9; plan steps 3, 4 (Ramble) |
 | R21 | 14 | Combine everything already built | RFC 4; plan step 11, and each lane step for the pieces it calls |
