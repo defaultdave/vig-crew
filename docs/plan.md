@@ -2,7 +2,7 @@
 
 The RFC (`docs/rfc.md`) owns what and why. This owns how and when. Each step has a gate; no step starts past an open gate. A step that calls a model, runs unattended or moves private material into this repo also has a stop rule: a bar that, when hit, stops the work until the cause is fixed. Numbers marked (start) are guesses to calibrate.
 
-**Now:** steps 0 and 1 are done. Step 2 is three pieces of four merged: the desk and Mac notifications, chat when away, the schedule and setup. Left in step 2: reword the second-machine references (#10), install the schedule through setup and start the 5 working days (#11), the baseline (#12), then the gate (#13). On 2026-12-13 the work was organised: this repo is the one home, issues are the work list, and five owner questions were answered (decision log). Next after step 2's open pieces: the repo rules (#14), the licence (#15), and the inventory of the private repo (#19).
+**Now:** steps 0 and 1 are done. Step 2's four pieces are merged: the desk and Mac notifications, chat when away, the schedule and setup, and the baseline (#12); the second-machine wording is done (#10). Left in step 2, all the owner's: install the schedule through setup and start the 5 working days (#11), fill the baseline for the 4 weeks before step 1, then the gate (#13). In review: the repo rules (#14), the licence (#15), the inventory of the private repo (#19). Next: move the monitor in (#20) once the names check is on `main`, and design its one screen with the owner (#21).
 
 ## Where the work is tracked
 
@@ -145,3 +145,8 @@ When the answer to a decision is a name that is not already public (a workspace,
 | 2026-12-13 | The box (RFC 9.11): wanted at home, built before step 7 (#17) | owner |
 | 2026-12-13 | A read-only tracker adapter moves up beside step 5, GitHub issues first (#42). The lead and planning backlog (#43 to #51) has no step until the owner picks one; team views measure flow, never people | owner |
 | 2026-12-13 | The docs call the second place this runs "the second machine" (#10) | owner |
+| 2026-12-13 | The baseline (step 2, piece 4) is merged (#12). It records every merged or closed PR in the watched repos, by any author, under its own lock. Lines are never rewritten, so the time of first approval and the count of review rounds were added before the first fill | Claude, from the review |
+| 2026-12-13 | Repo rules built (#14): oxlint on correctness, and a names check of tracked files, branch commit messages and added lines, in CI and before push, with the private term list kept outside the repo. The ruleset on `main` waits for the owner | Claude |
+| 2026-12-13 | Inventory answers (#19): scout retires with the squad; a generic web-performance agent moves here; the cloud kit folds into the step 11 install; the monitor and the cloud kit each get an RFC 4 row | owner |
+| 2026-12-13 | Proposed, for the owner to confirm (#19): the work kit is rebuilt with the `ask` wrapper at step 4 (practice-app CI at step 12, if needed), not moved; the token audit moves with the cost log at step 4; the ledger's `squads` table becomes `units` and its tests move to `node --test` | Claude |
+| 2026-12-13 | `main` is protected by a ruleset: a PR with one approval, the CI `check` job from GitHub Actions, no deletion or force-push; the owner may bypass only when merging a PR. Agents push and open PRs as the owner's agents App, with a token scoped to this repo (#60) | owner |
