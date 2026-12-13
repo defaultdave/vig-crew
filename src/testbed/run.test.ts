@@ -111,7 +111,7 @@ test('the bundle is made from a clone of the target repo, on a branch off its de
 test('comment: the PR is opened, then the App comments on it by the number agent-git printed; the files it handed over are removed', async () => {
   const t = fake();
   assert.equal(await up('comment', null, t.run), 0);
-  assert.deepEqual(t.agent('issue-comment')[0]?.args, ['issue-comment', '12', '--body-file', 'testbed-comment-1-comment.md', '--repo', 'me/mine']);
+  assert.deepEqual(t.agent('pr-comment')[0]?.args, ['pr-comment', '12', '--body-file', 'testbed-comment-1-comment.md', '--repo', 'me/mine']);
   assert.equal(t.agent('pr')[0]?.args.includes('--reviewer'), false);
   assert.match(t.out(), /bots only/);
   assert.deepEqual(t.outbox(), [], 'outbox is emptied');
