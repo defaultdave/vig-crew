@@ -5,6 +5,7 @@
  *   agent-git pr <base> <title> --head <branch> --body-file <name>
  *   agent-git pr-body <number> --body-file <name>
  *   agent-git issue-comment <number> --body-file <name>
+ *   agent-git pr-comment <number> --body-file <name>
  *   agent-git pr-close <number>
  *   agent-git branch-delete <branch>
  *   agent-git review <number> --event comment|request-changes --body-file <name>
@@ -370,17 +371,28 @@ export async function prBody(number: string, bodyFile: string, deps: Deps): Prom
 }
 
 /**
- * Comments on an issue or a PR. It uses REST, not `gh issue comment`: that goes through GraphQL `addComment`,
- * which GitHub refuses for an App on a PR number. REST "create an issue comment" takes Issues write on both.
- * The body goes in on stdin as JSON, never in argv. Prints the new comment's URL.
+ * Posts a comment with REST, not `gh issue comment`: that goes through GraphQL `addComment`, which GitHub refuses for an App
+ * on a PR number. REST "create an issue comment" is the same endpoint for issues and PRs, but the permission differs:
+ * an issue needs Issues write, a PR needs Pull requests write (Issues write alone gets 403 "Resource not accessible by
+ * integration" on a PR number). The body goes in on stdin as JSON, never in argv. Prints the new comment's URL.
  */
-export async function issueComment(number: string, bodyFile: string, deps: Deps): Promise<void> {
-  assertNumber(number, 'issue');
+async function postComment(number: string, bodyFile: string, kind: 'issue' | 'PR', permissions: Permissions, deps: Deps): Promise<void> {
+  assertNumber(number, kind);
   const body = readBody(bodyFile, deps.outbox);
-  await withCredentials(deps, { issues: 'write' }, async (c) => {
+  await withCredentials(deps, permissions, async (c) => {
     const args = ['api', '--method', 'POST', `repos/${deps.repo}/issues/${number}/comments`, '--input', '-', '--jq', '.html_url'];
     deps.print(await exec(deps, c.token, deps.gh, args, ghEnv(deps, c), c.dir, 'gh api comment', { input: JSON.stringify({ body }) }));
   });
+}
+
+/** Comments on an issue, with Issues write. For a PR number use {@link prComment}: Issues write is not enough there. */
+export async function issueComment(number: string, bodyFile: string, deps: Deps): Promise<void> {
+  await postComment(number, bodyFile, 'issue', { issues: 'write' }, deps);
+}
+
+/** Comments on a PR, with Pull requests write only. */
+export async function prComment(number: string, bodyFile: string, deps: Deps): Promise<void> {
+  await postComment(number, bodyFile, 'PR', { pull_requests: 'write' }, deps);
 }
 
 /** Who opened a PR and from where, as GitHub's REST answer gives it. */
@@ -466,7 +478,7 @@ export async function review(number: string, event: string, bodyFile: string, de
 }
 
 export const USAGE =
-  'usage: agent-git push <branch> --bundle <name> | pr <base> <title> --head <branch> --body-file <name> [--reviewer <login>]... | pr-body <number> --body-file <name> | issue-comment <number> --body-file <name> | pr-close <number> | branch-delete <branch> | review <number> --event comment|request-changes --body-file <name>   (each: [--repo owner/name])';
+  'usage: agent-git push <branch> --bundle <name> | pr <base> <title> --head <branch> --body-file <name> [--reviewer <login>]... | pr-body <number> --body-file <name> | issue-comment <number> --body-file <name> | pr-comment <number> --body-file <name> | pr-close <number> | branch-delete <branch> | review <number> --event comment|request-changes --body-file <name>   (each: [--repo owner/name])';
 
 /** What each command takes: positional count, flags it needs, flags it may take. `--repo` is allowed on every one. */
 const VERBS: Record<string, { args: number; required: string[]; optional: string[] }> = {
@@ -474,6 +486,7 @@ const VERBS: Record<string, { args: number; required: string[]; optional: string
   pr: { args: 2, required: ['head', 'body-file'], optional: ['reviewer'] },
   'pr-body': { args: 1, required: ['body-file'], optional: [] },
   'issue-comment': { args: 1, required: ['body-file'], optional: [] },
+  'pr-comment': { args: 1, required: ['body-file'], optional: [] },
   'pr-close': { args: 1, required: [], optional: [] },
   'branch-delete': { args: 1, required: [], optional: [] },
   review: { args: 1, required: ['event', 'body-file'], optional: [] },
@@ -519,6 +532,7 @@ export async function main(argv: string[], base: Deps): Promise<number> {
     else if (command === 'pr') await pr(a, b, one('head'), one('body-file'), Array.isArray(values.reviewer) ? values.reviewer : [], deps);
     else if (command === 'pr-body') await prBody(a, one('body-file'), deps);
     else if (command === 'issue-comment') await issueComment(a, one('body-file'), deps);
+    else if (command === 'pr-comment') await prComment(a, one('body-file'), deps);
     else if (command === 'pr-close') await prClose(a, deps);
     else if (command === 'branch-delete') await branchDelete(a, deps);
     else await review(a, one('event'), one('body-file'), deps);

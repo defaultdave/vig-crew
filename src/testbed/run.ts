@@ -261,7 +261,7 @@ export async function up(id: string, pr: number | null, env: Env): Promise<numbe
         number = prNumberIn(url);
         if (plan.comment) {
           if (number === null) throw new Error('the PR was opened but its number could not be read, so the comment was not made');
-          await agentGitOk(env, ['issue-comment', String(number), '--body-file', outboxFile(`testbed-${c.id}-${n}-comment`, 'md', plan.comment), '--repo', repo]);
+          await agentGitOk(env, ['pr-comment', String(number), '--body-file', outboxFile(`testbed-${c.id}-${n}-comment`, 'md', plan.comment), '--repo', repo]);
         }
       }
       env.print(`Raised ${c.id} run ${n} in ${repo}${url ? `: ${url}` : ''}\n`);

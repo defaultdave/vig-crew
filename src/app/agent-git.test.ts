@@ -116,6 +116,7 @@ test('the permissions each command asks for are only what it needs', async () =>
     [['pr', 'main', 'T', '--head', 'agent/x', '--body-file', '{body}'], { contents: 'read', pull_requests: 'write' }],
     [['pr-body', '12', '--body-file', '{body}'], { pull_requests: 'write' }],
     [['issue-comment', '60', '--body-file', '{body}'], { issues: 'write' }],
+    [['pr-comment', '60', '--body-file', '{body}'], { pull_requests: 'write' }],
   ];
   for (const [argv, want] of cases) {
     const t = setup();
@@ -146,6 +147,7 @@ test('refused before any token is minted or write is started', async () => {
     [['pr-body', 'abc', '--body-file', '{body}'], /PR number/],
     [['pr-body', '12'], /usage/],
     [['issue-comment', '0', '--body-file', '{body}'], /issue number/],
+    [['pr-comment', '0', '--body-file', '{body}'], /PR number/],
     [['merge', '1'], /usage/],
     [[], /usage/],
   ];
@@ -516,6 +518,7 @@ test('the new commands take only their own flags', async () => {
     ['review', '9', '--event', 'comment'],
     ['review', '9', '--event', 'comment', '--body-file', '{body}', '--reviewer', 'x'],
     ['issue-comment', '9', '--body-file', '{body}', '--reviewer', 'x'],
+    ['pr-comment', '9', '--body-file', '{body}', '--reviewer', 'x'],
     ['push', 'agent/x', '--bundle', 'b', '--event', 'comment'],
   ];
   for (const argv of cases) {
