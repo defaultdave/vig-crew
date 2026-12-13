@@ -15,7 +15,7 @@ export type StepContext = {
   /** Now, as an ISO string: stamped on events and compared with GitHub's times for `stalled`. */
   at: string;
   stalledHours: number;
-  /** True on a repo's first full read: state is recorded and nothing fires. */
+  /** True on a repo's first full read, or its first after a gap: state is recorded as if first seen, and nothing fires. */
   baseline: boolean;
 };
 
@@ -47,7 +47,9 @@ const quietFor = (pr: Observed, ctx: StepContext): number => Date.parse(ctx.at) 
  */
 export function step(prev: PrSnapshot | null, now: Observed, role: Role, ctx: StepContext): { next: PrSnapshot; events: PollEvent[] } {
   // A snapshot in an older format cannot be compared: it is replaced, silently.
-  const old = prev !== null && prev.v === SNAPSHOT_VERSION ? prev : null;
+  // A baseline over a stored snapshot (a repo watched again after a gap) is a first read too:
+  // nothing is carried from before the gap but the counter, so nothing from the gap fires later.
+  const old = prev !== null && prev.v === SNAPSHOT_VERSION && !ctx.baseline ? prev : null;
   const silent = ctx.baseline || (prev !== null && old === null);
   // The counter survives a format change, or later ids could repeat ones already in the log.
   const seq = typeof prev?.seq === 'number' ? prev.seq : 0;

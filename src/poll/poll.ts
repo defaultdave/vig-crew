@@ -71,14 +71,19 @@ function lookUp(gh: Gh, gone: PrSnapshot[], repo: string): Observed[] {
 }
 
 /**
- * Reads one repo and works out its events and next snapshots. Writes nothing.
- * A read is a silent baseline only if the repo has no first read on record and no snapshots:
- * stored snapshots prove a first read happened even when its record was lost.
+ * Whether a repo's next full read is a silent baseline: on its first read, or on its first read
+ * after it was watched again. Stored snapshots prove a first read happened even when its record was lost.
  */
-function readRepo(deps: PollDeps, repo: string, base: Omit<StepContext, 'baseline'>, firstReadDone: boolean): { events: PollEvent[]; next: PrSnapshot[]; open: number } {
+function isBaseline(state: PollState, repo: string, keptCount: number): boolean {
+  if (state.away[repo] !== undefined) return true;
+  return state.firstRead[repo] === undefined && keptCount === 0;
+}
+
+/** Reads one repo and works out its events and next snapshots. Writes nothing. */
+function readRepo(deps: PollDeps, repo: string, base: Omit<StepContext, 'baseline'>, state: PollState): { events: PollEvent[]; next: PrSnapshot[]; open: number } {
   const open = listOpen(deps.gh, repo);
   const kept = new Map(readSnapshots(deps.stateDir, repo).map((s) => [s.id, s]));
-  const ctx: StepContext = { ...base, baseline: !firstReadDone && kept.size === 0 };
+  const ctx: StepContext = { ...base, baseline: isBaseline(state, repo, kept.size) };
   const listed = new Set(open.map((p) => p.id));
   const gone = [...kept.values()].filter((s) => s.state === 'open' && !listed.has(s.id));
   const events: PollEvent[] = [];
@@ -124,12 +129,14 @@ export function recordNoStart(stateDir: string, reason: Reason, message: string,
 
 /**
  * Applies a journalled read: its events, then its snapshots, then the repo's first-read mark.
+ * A repo that was away is back once this read is applied.
  * Safe to run twice: events already in the log are dropped, and the rest are whole-file writes.
  */
 function apply(deps: PollDeps, state: PollState, pending: Pending, log: (events: PollEvent[]) => void): void {
   log(pending.events);
   for (const snapshot of pending.next) writeSnapshot(deps.stateDir, snapshot);
   state.firstRead[pending.repo] ??= pending.at;
+  delete state.away[pending.repo];
   delete state.outages[pending.repo];
   writePollState(deps.stateDir, state);
   clearPending(deps.stateDir);
@@ -174,12 +181,12 @@ function pollOnce(deps: PollDeps): RunRecord {
 
   // A poll killed while applying a repo's read left its journal: finish it before reading anything.
   // A journal cut short was never applied, so it is dropped and that repo is simply read again.
-  const left = readPending(deps.stateDir);
-  if (left === 'broken') {
+  const leftover = readPending(deps.stateDir);
+  if (leftover === 'broken') {
     clearPending(deps.stateDir);
     dropped += 1;
-  } else if (left) {
-    apply(deps, state, left, log);
+  } else if (leftover) {
+    apply(deps, state, leftover, log);
   }
 
   try {
@@ -194,7 +201,7 @@ function pollOnce(deps: PollDeps): RunRecord {
   for (const repo of failed ? [] : watch.repos) {
     let read: ReturnType<typeof readRepo>;
     try {
-      read = readRepo(deps, repo, { me: who, at, stalledHours: watch.stalledHours }, state.firstRead[repo] !== undefined);
+      read = readRepo(deps, repo, { me: who, at, stalledHours: watch.stalledHours }, state);
     } catch (e) {
       const err = asGhError(e);
       failed ??= err.reason;
@@ -212,6 +219,9 @@ function pollOnce(deps: PollDeps): RunRecord {
 
   // An outage of a repo that is no longer watched has nothing left to clear it.
   for (const scope of Object.keys(state.outages)) if (scope !== WHOLE_POLL && !watch.repos.includes(scope)) delete state.outages[scope];
+  // A repo read before and not watched now is away. If it is watched again, what changed meanwhile is not news (owner, 2026-12-13).
+  // Only a poll that runs while it is out of settings sees it go: taken out and put back between two polls, it never left.
+  for (const repo of Object.keys(state.firstRead)) if (!watch.repos.includes(repo)) state.away[repo] ??= at;
   writePollState(deps.stateDir, state);
   const run: RunRecord = { lane: 'poll', at, ms: deps.now().getTime() - started.getTime(), result: failed ? 'could_not_run' : 'ok', repos, events: written, dropped };
   if (failed) run.reason = failed;

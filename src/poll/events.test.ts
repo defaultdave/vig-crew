@@ -74,6 +74,16 @@ test('a first read, or an older-format snapshot, records state and fires nothing
   assert.deepEqual([first.events, migrated.events, first.next.ciSettled, first.next.stalledAt, migrated.next.v, migrated.next.seq], [[], [], 'failure', T0, 1, 58]);
 });
 
+test('a baseline over a stored snapshot carries nothing from it but its counter, so the gap never fires later', () => {
+  const before = snapshot({ seq: 4, mergeable: 'mergeable', ciSettled: 'failure', ci: { state: 'failure', failing: ['check'] } });
+  const now = observed({ mergeable: 'unknown', ci: { state: 'pending', failing: [] } });
+  const back = step(before, now, 'mine', ctx({ baseline: true })).next;
+  const first = step(null, now, 'mine', ctx({ baseline: true })).next;
+  assert.deepEqual(back, { ...first, seq: 5 });
+  const later = observed({ mergeable: 'conflicting' });
+  assert.deepEqual(step(back, later, 'mine', ctx({ at: '2026-01-05T11:00:00Z' })).events.map((e) => e.type), []);
+});
+
 test('at first sight, a request for changes names the reviewer whose request still stands', () => {
   const at = (r: Review, minute: number): Review => ({ ...r, at: `2026-01-05T10:0${minute}:00Z` });
   const reviews = [at(review('R_A', 'CHANGES_REQUESTED', 'reviewer-a'), 0), at(review('R_B', 'CHANGES_REQUESTED', 'reviewer-b'), 5), at(review('R_B2', 'APPROVED', 'reviewer-b'), 9)];
