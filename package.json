@@ -16,6 +16,7 @@
     "tick": "node src/schedule/cli.ts tick",
     "schedule": "node src/schedule/cli.ts",
     "setup": "node src/setup/cli.ts",
+    "doctor": "node src/doctor/cli.ts",
     "lint": "oxlint . --deny-warnings",
     "names": "node src/names/cli.ts",
     "hooks": "node src/names/hooks-cli.ts",

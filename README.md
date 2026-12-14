@@ -103,6 +103,10 @@ Settings are changed by the owner, not by a script here. Do these in order, sign
 
 Setup asks for each setting in turn: your login, teams, coding agents, the repos to watch, the state folder, poll intervals, day hours, when a PR counts as stalled, when you count as away, chat, and the seconds between scheduled ticks. Press Enter to keep the answer in brackets; it starts from your settings file if there is one, and keys it does not ask about are kept. A settings file that is not valid JSON stops setup, so it is never overwritten unread. Nothing is written until every answer is in and you agree, and the old file is kept beside it as `settings.json.bak`. If the settings file is a link, the file it points to is the one written. `--settings <file>` and `--state <folder>` (or `VIG_CREW_STATE`) work as for the other commands. Last, it offers to install the schedule (below); the default is no, so the schedule is optional. Run it again any time to change an answer. To write the file by hand instead, copy `settings.example.json` to `~/.config/vig-crew/settings.json`. `gh` must be signed in as the login in that file.
 
+    npm run doctor
+
+A read-only preflight for a fresh machine: Node, git and gh, the gh login against settings, the settings file, the state folder, one read of each watched repo (it names an organization that enforces SAML SSO on the token), the names list, the schedule job and chat. One line per check, with how to fix a failure; exit 1 on any failure. It writes nothing and prints no token. To run the read-only slice (poll, notify, the desk, the baseline and the schedule, with no agents) on a second machine, follow `docs/second-machine.md`.
+
     npm run poll
 
 One poll: it reads the open PRs of the watched repos, keeps a snapshot of yours and of those asking for your review in the state folder you named in settings (`state.dir`), and appends what changed to `events.jsonl` there. The first poll of a repo records state and fires nothing. It exits 1 when a repo could not be read, and says why in `runs.jsonl`. To point it elsewhere: `npm run poll -- --settings <file> --state <folder>`.
