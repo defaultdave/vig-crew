@@ -57,11 +57,35 @@ It records one line per merged or closed PR in the watched repos for the last `b
 
 This writes a launchd job that ticks while the Mac is awake (poll when due, then notify). Run `npm run doctor` again: it checks that the job's node path, its script path (in this clone) and its settings file are absolute and exist, that they sit outside the macOS protected folders above, and that the job reads the settings file doctor checked. If you later move or delete the clone, reinstall the schedule from the new place. The job's output is in `logs/tick.log` in the state folder.
 
+## 9. Slack, optional
+
+Alerts while you are away can also go to Slack. Skip this if the employer's rules do not allow it (question 5 below). Two ways to get an address, depending on what the workspace allows:
+
+- **Incoming webhook.** Create a Slack app with an incoming webhook that posts to you. A workspace may need an admin to approve a custom app. The address looks like `https://hooks.slack.com/services/...`.
+- **Workflow Builder.** If apps are blocked but workflows are allowed, make a workflow that starts from a webhook, add one text variable named `text`, and add a step that sends a message with that variable to you as a direct message. The address looks like `https://hooks.slack.com/triggers/...`. The variable must be named exactly `text`, because that is the key vig-crew sends.
+
+Only `https://hooks.slack.com/services/...` and `https://hooks.slack.com/triggers/...` are accepted. Then:
+
+1. Store the address in the keychain (it asks for the value, so it stays out of your shell history):
+
+       security add-generic-password -s vig-crew-chat -a "$USER" -w
+
+2. Set `alerts.chat` in settings, with `npm run setup` (answer the keychain item question with `vig-crew-chat`) or by hand:
+
+       "alerts": { "idleMinutes": 15, "chat": { "adapter": "slack-webhook", "keychainItem": "vig-crew-chat" } }
+
+3. Run `npm run doctor`. It checks that the keychain item exists, without reading it, and tells you the command above if not. It sends nothing.
+4. Run `npm run notify -- --test-chat`. It sends one fixed message ("vig-crew: chat test. If you can read this, alerts while you are away will reach you here.") and prints `chat test ok` or the reason it failed. It does not poll, does not redraw the desk, does not change state, and ignores whether you are away. Check Slack for the message.
+
+Real alerts go to chat only while the Mac has been idle for `alerts.idleMinutes` or its screen is locked; at the machine you get the Mac notification only. **PR titles from the employer's repos will be posted into the employer's Slack**, to you only, so settle that with the employer's rules first.
+
+To undo: `security delete-generic-password -s vig-crew-chat`, and set `alerts.chat` to `null` in settings (or remove it).
+
 ## Undo all of it
 
     npm run schedule -- uninstall
 
-Then delete the state folder (the `state.dir` in settings), the settings file (`~/.config/vig-crew/settings.json`, and its `.bak`), the private names list if you made one for this, and the clone. `gh auth logout` signs the CLI out. Nothing else was installed.
+Then, if you set up Slack, remove the keychain item and `alerts.chat` as in step 9. Then delete the state folder (the `state.dir` in settings), the settings file (`~/.config/vig-crew/settings.json`, and its `.bak`), the private names list if you made one for this, and the clone. `gh auth logout` signs the CLI out. Nothing else was installed.
 
 ## What not to do on this machine yet
 
@@ -74,14 +98,15 @@ Agents never hold your GitHub credentials on the `owner` route: they would prepa
 
 ## Questions to settle with the employer's rules before going further
 
-The read-only slice leans on four things. Ask, in your own words, and keep the answers in writing:
+The read-only slice leans on four things, and the optional Slack step (step 9) on a fifth. Ask, in your own words, and keep the answers in writing:
 
 1. Are scheduled background jobs allowed on the work laptop?
 2. Are the `gh` CLI and a signed-in personal access token or OAuth token, authorized for SSO, allowed?
 3. May metadata about pull requests (titles, authors, check status) be stored on the laptop, and for how long?
 4. Where may screenshots and video of internal work be kept later, and who may open them?
+5. May pull request titles and check status be posted to me, only, in the workspace's Slack through an incoming webhook or Workflow Builder? (Step 9 only; skip step 9 if not.)
 
-The later steps will need more (a model's use on code, an App, a chat webhook); those wait for step 12.
+The later steps will need more (a model's use on code, an App); those wait for step 12.
 
 ## What to send back
 

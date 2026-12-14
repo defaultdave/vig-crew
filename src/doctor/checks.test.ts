@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { agentOffCheck, chatCheck, failed, folderChecks, format, ghLogin, jobNodeOf, loginMatch, minMajor, namesCheck, nodeCheck, protectedFolder, repoCheck, runChecks, scheduleCheck, settingsCheck, stateCheck, toolChecks } from './checks.ts';
+import { agentOffCheck, chatCheck, chatKeychainCheck, failed, folderChecks, format, ghLogin, jobNodeOf, loginMatch, minMajor, namesCheck, nodeCheck, protectedFolder, repoCheck, runChecks, scheduleCheck, settingsCheck, stateCheck, toolChecks } from './checks.ts';
 import type { Out, Probe } from './checks.ts';
 import { parseSettings } from '../settings.ts';
 
@@ -219,4 +219,34 @@ test('no token reaches a line: a repo read prints its name only, and a failure p
   const text = runChecks(probe({ run: (c, a) => (a[0] === 'api' ? run(c, a) : done('v 1\n')) })).map(format).join('\n');
   assert.equal(text.includes('ghp_SECRET'), false);
   assert.match(text, /odd failure/);
+});
+
+test('chat keychain: found, missing, odd, non-macOS; attributes only, never the secret', () => {
+  const on = parseSettings({ ...SETTINGS, alerts: { chat: { adapter: 'slack-webhook', keychainItem: 'item' } } });
+  const calls: string[][] = [];
+  const answer = (o: Out) => (cmd: string, args: string[]) => (calls.push([cmd, ...args]), o);
+  const rows: [string, Out, string, string | undefined][] = [
+    ['darwin', done('keychain: "login.keychain-db"\n'), 'ok', undefined],
+    ['darwin', { status: 44, stdout: '', stderr: 'could not be found' }, 'fail', 'add-generic-password -s item'],
+    ['darwin', { status: 36, stdout: '', stderr: '' }, 'warn', 'test-chat'],
+    ['darwin', { status: null, stdout: '', stderr: '', errorCode: 'ENOENT' }, 'warn', undefined],
+  ];
+  for (const [platform, out, level, fix] of rows) {
+    const l = chatKeychainCheck(on, { platform, run: answer(out) });
+    assert.equal(l?.level, level);
+    if (fix !== undefined) assert.match(l?.fix ?? '', new RegExp(fix));
+    assert.doesNotMatch(JSON.stringify(l), /login\.keychain/);
+  }
+  assert.ok(calls.every((c) => c.join(' ') === 'security find-generic-password -s item'), 'no -w and no -g');
+  const linux = chatKeychainCheck(on, { platform: 'linux', run: answer(done()) });
+  assert.equal(linux?.level, 'warn');
+  assert.equal(calls.length, 4, 'not probed off macOS');
+  assert.equal(chatKeychainCheck(parseSettings(SETTINGS), { platform: 'darwin', run: answer(done()) }), null);
+});
+
+test('doctor with chat set runs the keychain check; with chat off it adds no line', () => {
+  const chatText = JSON.stringify({ ...SETTINGS, alerts: { chat: { adapter: 'slack-webhook', keychainItem: 'item' } } });
+  const lines = runChecks(probe({ settingsText: chatText }));
+  assert.ok(lines.some((l) => /keychain item item exists/.test(l.what)));
+  assert.ok(!runChecks(probe()).some((l) => /keychain/.test(l.what)));
 });

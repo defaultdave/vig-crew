@@ -115,11 +115,20 @@ One poll: it reads the open PRs of the watched repos, keeps a snapshot of yours 
 
 Run after a poll. It sends one macOS notification for what is new and worth one (failed checks, change requests, approvals, review requests, conflicts, comments by people, a poll that could not run), and redraws `desk.md` in the state folder (with `desk.json`, the same desk as data, for the monitor): what finished since last evening, what waits on you now, decisions, and a detail block that says what did not run and when the last good poll was. Its first run only records what is already there. It takes the same `--settings` and `--state` options.
 
-Chat when away: with `alerts.chat` set in settings, the same alerts also go to Slack while the Mac has been idle for `alerts.idleMinutes` or its screen is locked. Create a Slack incoming webhook that posts to you, then store its address in the keychain under the item name in settings (the example uses `vig-crew-chat`); the `-w` with no value makes `security` ask for it, so it stays out of your shell history:
+Chat when away: with `alerts.chat` set in settings, the same alerts also go to Slack while the Mac has been idle for `alerts.idleMinutes` or its screen is locked. The address in the keychain can be either of two forms, and both are sent the body `{"text": ...}`:
+
+- A Slack incoming webhook (`https://hooks.slack.com/services/...`). It needs a Slack app, which some workspaces make an admin approve.
+- A Workflow Builder webhook (`https://hooks.slack.com/triggers/...`). The workflow must define one text variable named `text` and have a step that sends it to you as a message.
+
+Only `https://hooks.slack.com` is accepted, with no port, credentials, query or fragment. Store the address in the keychain under the item name in settings (the example uses `vig-crew-chat`); the `-w` with no value makes `security` ask for it, so it stays out of your shell history:
 
     security add-generic-password -s vig-crew-chat -a "$USER" -w
 
-Leave `alerts.chat` out, or set it to `null`, for no chat.
+To prove it works before relying on it, send one fixed test message (it carries nothing from GitHub, does not poll, does not touch the desk or state, and ignores the away check; it exits 0 when sent, 1 with the reason otherwise):
+
+    npm run notify -- --test-chat
+
+`npm run doctor` checks that the keychain item exists without reading it. Leave `alerts.chat` out, or set it to `null`, for no chat.
 
 ### On a schedule
 
