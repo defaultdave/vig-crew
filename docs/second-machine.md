@@ -2,7 +2,7 @@
 
 This is the install checklist for running vig-crew on a second machine, such as the work machine, with nothing that writes or calls a model. It covers poll, notify, the desk, the baseline and the schedule. Settings have `agent` left out (so every repo takes the `owner` publish route), and there is no App, no `agent-git`, no box, no agent lanes and no model calls. The owner decided this on 2026-12-14 (plan decision log); the rest of step 12 stays where it is.
 
-Everything below runs as you, with your own `gh` sign-in, and only reads GitHub.
+Everything below runs as you, with your own `gh` sign-in, and only reads GitHub. `docs/work-machine-install.md` is the same install as a short runbook, with what a Claude session on that machine may run and what stays yours.
 
 ## 1. Prerequisites
 
