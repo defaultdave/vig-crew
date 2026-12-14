@@ -5,7 +5,8 @@
 //   stuck     an agent working with no event of its own for stuckMinutes,
 //             or blocked (waiting on you) for stuckMinutes
 //   rejects   an agent rejected rejectRepeat or more times in this run
-//   cache     an agent's latest cache hit rate is below cacheHitFloor
+//   cache     an agent instance's latest cache hit rate is below cacheHitFloor
+//             and it has an earlier measured call (first calls never alert)
 //   error     an agent's turn failed
 //
 // computeRunAlerts applies them per unit (see foldUnits), so two seniors in
@@ -63,22 +64,35 @@ export function computeAlerts(run, events, th, now, { hubs = ['orchestrator'], o
     }
   }
 
-  /** @type {Map<string, MonitorEvent[]>} */
+  // One series per agent instance: a type name such as workflow-subagent is
+  // shared by every agent a workflow spawns, and a new one always writes its
+  // prompt prefix to cache, so its first call must not be read against another
+  // agent's earlier call. The orchestrator has no agent_id and keys by name.
+  /** @type {Map<string, { agent: string, id: string | null, list: MonitorEvent[] }>} */
   const cache = new Map();
   for (const ev of events) {
     if (ev.type !== 'cache_stats' || !ev.agent || typeof ev.metrics?.cache_hit !== 'number') continue;
     const m = ev.metrics;
     if ((m.tokens_in ?? 0) + (m.cache_read ?? 0) + (m.cache_write ?? 0) < CACHE_MIN_TOKENS) continue;
-    cache.set(ev.agent, [...(cache.get(ev.agent) ?? []), ev]);
+    const key = ev.agent_id ?? ev.agent;
+    const series = cache.get(key) ?? { agent: ev.agent, id: ev.agent_id ?? null, list: [] };
+    series.list.push(ev);
+    cache.set(key, series);
   }
-  for (const [agent, list] of cache) {
+  for (const [key, { agent, id, list }] of cache) {
+    // An agent's first measured call has nothing before it to drop from, and a
+    // fresh agent's first call is mostly cache writes: never an alert.
+    if (list.length < 2) continue;
     const last = list[list.length - 1];
     const hit = /** @type {number} */ (last.metrics?.cache_hit);
     // Judge the rates as displayed, so the text never reads "60%, floor 60%".
     if (Math.round(hit * 100) >= Math.round(th.cacheHitFloor * 100)) continue;
-    const prev = list.length > 1 ? list[list.length - 2].metrics?.cache_hit : null;
+    const prev = list[list.length - 2].metrics?.cache_hit;
     const trend = typeof prev === 'number' ? ` (was ${fmtPct(prev)})` : '';
-    out.push({ id: `cache:${agent}`, level: 'warn', kind: 'cache', agent, text: `${agent} cache hit ${fmtPct(hit)}${trend}, floor ${fmtPct(th.cacheHitFloor)}`, event_id: last.event_id });
+    const shared = [...cache.values()].some((o) => o.agent === agent && o.id !== id);
+    const unit = id ? run.units?.[id] : null;
+    const label = id && shared ? `${agent} (${unit?.label || unit?.ticket || id.slice(0, 8)})` : agent;
+    out.push({ id: `cache:${key}`, level: 'warn', kind: 'cache', agent, text: `${label} cache hit ${fmtPct(hit)}${trend}, floor ${fmtPct(th.cacheHitFloor)}`, event_id: last.event_id });
   }
 
   return out.sort(criticalFirst);
