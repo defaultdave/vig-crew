@@ -24,11 +24,46 @@ test('a message goes to the webhook as plain text, so text from GitHub cannot pi
 
 test('a send that fails says why, and never quotes the address', async () => {
   const rows: [string, () => string, number | 'down', RegExp][] = [
-    ['an address that is not a Slack webhook', () => 'https://evil.test/hook', 200, /does not hold a Slack incoming-webhook address/],
+    ['an address that is not a Slack webhook', () => 'https://evil.test/hook', 200, /does not hold a Slack webhook address/],
     ['Slack refuses', () => HOOK, 404, /Slack answered 404/],
     ['no network', () => HOOK, 'down', /could not be reached \(TypeError\)/],
   ];
   for (const [name, address, status, why] of rows) {
     await assert.rejects(slackSender(address, poster(status).post)(note), (e: Error) => why.test(e.message) && !e.message.includes('XXXX'), name);
+  }
+});
+
+/** The userinfo separator, kept out of a literal so the names check does not read the URLs as email addresses. */
+const AT = String.fromCharCode(64);
+
+test('both Slack webhook forms are accepted and get the same text body; look-alikes are refused before any request', async () => {
+  const ok = ['https://hooks.slack.com/services/T000/B000/XXXX', 'https://hooks.slack.com/triggers/E000/123456/abcDEF012'];
+  for (const url of ok) {
+    const p = poster(200);
+    await slackSender(() => url, p.post)(note);
+    assert.equal(p.calls.length, 1, url);
+    assert.equal(p.calls[0]?.url, url);
+    assert.equal(typeof p.calls[0]?.text, 'string');
+  }
+  const bad = [
+    'https://hooks.slack.com.evil.test/services/T/B/X',
+    'https://evil.test/triggers/E/1/a',
+    'http://hooks.slack.com/triggers/E/1/a',
+    `https://user${AT}hooks.slack.com/services/T/B/X`,
+    `https://user:pw${AT}hooks.slack.com/triggers/E/1/a`,
+    'https://hooks.slack.com:8443/services/T/B/X',
+    'https://hooks.slack.com/workflows/T/B/X',
+    'https://hooks.slack.com/services',
+    'https://hooks.slack.com/services/',
+    'https://hooks.slack.com/services//B/X',
+    'https://hooks.slack.com/services/T/B/X/',
+    'https://hooks.slack.com/triggers/E/1/a?x=1',
+    'https://hooks.slack.com/triggers/E/1/a#f',
+    'https://hooks.slack.com/services/../triggers/E',
+  ];
+  for (const url of bad) {
+    const p = poster(200);
+    await assert.rejects(slackSender(() => url, p.post)(note), /does not hold a Slack webhook address/, url);
+    assert.equal(p.calls.length, 0, url);
   }
 });

@@ -246,6 +246,26 @@ export function chatCheck(s: Settings): Line {
   return line('info', s.alerts.chat === null ? 'chat is off (alerts go to the desk and the Mac notification)' : `chat is set: ${s.alerts.chat.adapter}, keychain item ${s.alerts.chat.keychainItem}`);
 }
 
+/** NOT_FOUND from `security`: no such keychain item. */
+const KEYCHAIN_NOT_FOUND = 44;
+
+/**
+ * Whether the keychain item chat reads exists, without reading the secret: `find-generic-password`
+ * with no `-w` or `-g` prints attributes only, and nothing of its output is kept. Chat on a system
+ * other than macOS has no keychain, so it only warns. Sends nothing.
+ */
+export function chatKeychainCheck(s: Settings, p: Pick<Probe, 'platform' | 'run'>): Line | null {
+  const chat = s.alerts.chat;
+  if (chat === null) return null;
+  if (p.platform !== 'darwin') return line('warn', `chat is set, but the keychain is macOS only and this is ${p.platform}: chat alerts will fail here`, 'set alerts.chat to null in settings on this machine');
+  const add = `security add-generic-password -s ${chat.keychainItem} -a "$USER" -w   (it asks for the webhook address; see docs/second-machine.md)`;
+  const r = p.run('security', ['find-generic-password', '-s', chat.keychainItem]);
+  if (r.status === 0) return line('ok', `keychain item ${chat.keychainItem} exists (its value was not read)`);
+  if (r.errorCode === 'ENOENT') return line('warn', 'security is not installed, so the keychain item could not be checked');
+  if (r.status === KEYCHAIN_NOT_FOUND) return line('fail', `keychain item ${chat.keychainItem} not found: chat alerts will fail`, add);
+  return line('warn', `keychain item ${chat.keychainItem} could not be checked (security exit ${r.status ?? 'none'})`, 'run npm run notify -- --test-chat to see whether chat works');
+}
+
 /** All checks, in the order printed. */
 export function runChecks(p: Probe): Line[] {
   const lines: Line[] = [nodeCheck(p.nodeVersion, p.enginesNode), ...toolChecks(p.run)];
@@ -262,7 +282,11 @@ export function runChecks(p: Probe): Line[] {
     else for (const repo of s.watch.repos) lines.push(repoCheck(repo, p.run('gh', ['api', `repos/${repo}`, '--jq', '.full_name'])));
   }
   lines.push(namesCheck(p.namesList, p.exists), scheduleCheck(p));
-  if (s !== null) lines.push(chatCheck(s));
+  if (s !== null) {
+    lines.push(chatCheck(s));
+    const k = chatKeychainCheck(s, p);
+    if (k !== null) lines.push(k);
+  }
   return lines;
 }
 
