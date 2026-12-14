@@ -27,7 +27,7 @@ import { MAIN, foldUnits, settleUnits, unitKey, unitTag } from '../shared/state.
  */
 
 // A cache rate over a small spend is noise (a first call has nothing cached).
-const CACHE_MIN_TOKENS = 20_000;
+export const CACHE_MIN_TOKENS = 20_000;
 
 /** @param {Alert} x @param {Alert} y */
 const criticalFirst = (x, y) => (x.level === y.level ? 0 : x.level === 'critical' ? -1 : 1);

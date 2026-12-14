@@ -96,6 +96,11 @@ export type DeskItem = {
   url: string | null;
   /** When it happened, for done items; `null` for to-do items. */
   at: string | null;
+  /**
+   * For to-do items, when it began to wait on the owner, so a screen can order by age: the first unanswered comment,
+   * the changes-requested review, the stall; else the PR's last update, the closest the snapshot holds. `null` for done items.
+   */
+  waitingSince: string | null;
   /** For a stall: when it started waiting. */
   since?: string;
   /** For new comments: who wrote them, and whether every one is a bot. */
@@ -136,7 +141,7 @@ export type DeskModel = {
   detail: DeskDetail;
 };
 
-const itemOf = (pr: PrSnapshot, kind: EventType, more: Partial<DeskItem> = {}): DeskItem => ({ kind, label: LABEL[kind], repo: pr.repo, number: pr.number, title: plain(pr.title), url: pr.url, at: null, ...more });
+const itemOf = (pr: PrSnapshot, kind: EventType, more: Partial<DeskItem> = {}): DeskItem => ({ kind, label: LABEL[kind], repo: pr.repo, number: pr.number, title: plain(pr.title), url: pr.url, at: null, waitingSince: pr.updatedAt, ...more });
 
 /** What stands on one open PR, as to-do items. */
 function todoOf(pr: PrSnapshot, me: Settings['who']): DeskItem[] {
@@ -144,16 +149,16 @@ function todoOf(pr: PrSnapshot, me: Settings['who']): DeskItem[] {
   // An agent's PR that asks for the owner's review is the owner's, and the request is still what to act on.
   const items: DeskItem[] = pr.role === 'mine' && !same(pr.author, me.login) && requestsFor(pr, me).length > 0 ? [itemOf(pr, 'review_requested')] : [];
   if (pr.ci.state === 'failure') items.push(itemOf(pr, 'ci_failed'));
-  if (pr.decision === 'changes_requested') items.push(itemOf(pr, 'changes_requested'));
+  if (pr.decision === 'changes_requested') items.push(itemOf(pr, 'changes_requested', { waitingSince: pr.reviews.filter((r) => r.state === 'CHANGES_REQUESTED').map((r) => r.at).sort().at(-1) ?? pr.updatedAt }));
   if (pr.mergeable === 'conflicting') items.push(itemOf(pr, 'conflict'));
   // A stall stands while nothing has happened since it fired.
-  if (pr.stalledAt !== null && pr.stalledAt === pr.updatedAt && waiting(pr)) items.push(itemOf(pr, 'stalled', { since: pr.stalledAt }));
+  if (pr.stalledAt !== null && pr.stalledAt === pr.updatedAt && waiting(pr)) items.push(itemOf(pr, 'stalled', { since: pr.stalledAt, waitingSince: pr.stalledAt }));
   const said = unanswered(pr, me);
-  if (said.length > 0) items.push(itemOf(pr, 'review_comment', { url: said.at(-1)?.url ?? pr.url, by: [...new Set(said.map((c) => c.author))], botsOnly: said.every((c) => c.bot) }));
+  if (said.length > 0) items.push(itemOf(pr, 'review_comment', { waitingSince: said[0]?.at ?? pr.updatedAt, url: said.at(-1)?.url ?? pr.url, by: [...new Set(said.map((c) => c.author))], botsOnly: said.every((c) => c.bot) }));
   return items;
 }
 
-const doneItem = (e: PollEvent): DeskItem => ({ kind: e.type, label: LABEL[e.type], repo: e.repo, number: e.number, title: plain(e.title ?? ''), url: e.url, at: e.at });
+const doneItem = (e: PollEvent): DeskItem => ({ kind: e.type, label: LABEL[e.type], repo: e.repo, number: e.number, title: plain(e.title ?? ''), url: e.url, at: e.at, waitingSince: null });
 
 /** The PR (`repo#number title`) an item is about, as one run of plain text. */
 export const itemText = (i: DeskItem): string => `${i.repo}#${i.number ?? '?'} ${i.title}`.trim();

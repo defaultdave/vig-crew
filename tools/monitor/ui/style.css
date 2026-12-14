@@ -39,9 +39,6 @@ button:hover, select:hover { border-color: var(--muted); }
 #run-select { font-family: var(--mono); max-width: 40rem; }
 .check { color: var(--ink-2); font-size: 0.9rem; display: inline-flex; gap: 0.35rem; align-items: center; }
 .stats { font-family: var(--mono); color: var(--ink-2); }
-.conn { margin-left: auto; font: 0.85rem var(--mono); color: var(--muted); }
-.conn.ok::before { content: '● '; color: var(--good); }
-.conn.down::before { content: '● '; color: var(--error); }
 
 .chip { font: 600 0.9rem var(--mono); padding: 0.15rem 0.6rem; border-radius: 999px; border: 1px solid var(--axis); }
 .chip.running { background: var(--working); border-color: var(--working); }
@@ -216,3 +213,48 @@ text.unit-head-label { fill: var(--ink-2); font: 600 13px var(--mono); }
 .desk-kind { font: 600 0.85rem var(--mono); color: var(--blocked); margin-right: 0.5rem; }
 .desk-item a { color: var(--ink); }
 .desk-quiet { color: var(--muted); font: 0.9rem var(--mono); margin: 0; }
+
+/* The screen: health, needs you, moving, done, footer. Quiet until something waits; a waiting item has a bar, a glyph and a word. */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: absolute; left: 0.5rem; top: -4rem; background: var(--raised); padding: 0.4rem 0.8rem; z-index: 10; }
+.skip:focus { top: 0.5rem; }
+.bar #drawer-toggle { margin-left: auto; }
+.health-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; font: 0.9rem var(--mono); color: var(--ink-2); }
+.health-item.warn { color: var(--blocked); font-weight: 700; }
+.health-item.bad { color: var(--rejected); font-weight: 700; }
+.health-icon { margin-right: 0.3rem; }
+.desk-item.critical { border-left-color: var(--rejected); }
+.desk-item.critical .desk-kind { color: var(--rejected); }
+.desk-detail, .desk-age, .moving-age, .moving-activity { font: 0.85rem var(--mono); color: var(--ink-2); }
+.desk-detail { overflow-wrap: anywhere; }
+.linkish { background: none; border: 0; padding: 0; text-align: left; text-decoration: underline; }
+.project { margin-bottom: 0.6rem; }
+.moving-list, .moving-units, .done-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.moving-row { background: var(--raised); border: 1px solid var(--axis); border-left: 4px solid var(--axis); border-radius: 6px; padding: 0.3rem 0.6rem; }
+.moving-row.changed { border-left-color: var(--working); }
+.moving-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.8rem; width: 100%; text-align: left; background: none; border: 0; padding: 0.2rem 0; min-height: 44px; }
+.moving-cmd { font: 700 0.9rem var(--mono); }
+.moving-state { font: 600 0.9rem var(--mono); }
+.moving-what { overflow-wrap: anywhere; }
+.moving-activity { display: block; }
+.moving-units { margin: 0.3rem 0 0.2rem 1rem; font: 0.85rem var(--mono); }
+.badge { font: 700 0.8rem var(--mono); border: 2px solid; border-radius: 4px; padding: 0 0.35rem; }
+.badge.stuck { border-color: var(--blocked); }
+.badge.rejects { border-color: var(--rejected); }
+.badge.changed-badge { border-color: var(--working); }
+.done-item { overflow-wrap: anywhere; color: var(--ink-2); }
+.done-kind { color: var(--good); }
+.done-item a { color: var(--ink-2); }
+.foot { display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; padding: 0.6rem 1rem 1.2rem; font: 0.9rem var(--mono); color: var(--muted); }
+.foot .cache-drop { color: var(--blocked); font-weight: 700; }
+.foot .cache-drop::before { content: '⚠ '; }
+
+/* The drawer: the earlier views, beside the screen, closed by default. */
+.drawer { position: fixed; inset: 0 0 0 auto; width: min(68rem, 100vw); overflow: auto; background: var(--page); border-left: 2px solid var(--axis); z-index: 5; padding: 0 1rem 2rem; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.7rem 0; position: sticky; top: 0; background: var(--page); z-index: 3; }
+.drawer-head h2 { margin: 0; }
+.drawer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; padding-bottom: 0.6rem; }
+.drawer .drawer-body { padding: 0; }
+.drawer .drawer-body > * { margin-bottom: 0.8rem; }
+.drawer .alerts { padding-left: 0; padding-right: 0; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

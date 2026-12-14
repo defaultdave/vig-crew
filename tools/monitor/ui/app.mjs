@@ -15,7 +15,7 @@ import { computeRunAlerts } from './alerts.mjs';
 import { QUIET_ICON, STATUS_ICON, fmtClock, fmtDuration, fmtPct, fmtTokens, nodeSubline, statusText } from './format.mjs';
 import { cardModel, followTarget, groupRuns, initialRun, limits, statusAt } from './office.mjs';
 import { unitRows } from './units.mjs';
-import { deskView } from './desk.mjs';
+import { buildScreen, healthAnnouncement, parseSeen } from './screen.mjs';
 import { agentNames, edgeEnds, eventText, needsName } from './names.mjs';
 
 /**
@@ -29,6 +29,9 @@ import { agentNames, edgeEnds, eventText, needsName } from './names.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const THRESHOLD_KEY = 'vig-crew-monitor.thresholds';
+/** The page behind the drawer: skip link, header, desk and footer. */
+const PAGE_REGIONS = 'body > .skip, body > header, body > main, body > footer';
+const SEEN_KEY = 'vig-crew-monitor.lastLook';
 const TL = { width: 1200, labelW: 168, right: 16, top: 28, laneH: 32, headH: 22 };
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -54,6 +57,17 @@ const app = {
   /** @type {ReturnType<typeof setInterval> | null} */
   playTimer: null,
   retryMs: 1000,
+  /** @type {import('./desk.mjs').DeskState | null} */
+  desk: null,
+  /** @type {import('./screen.mjs').Connection} */
+  conn: { live: false, text: 'connecting…' },
+  /** @type {Record<string, string> | null} where each run stood when the owner last looked; null: never */
+  seen: null,
+  screenSig: '',
+  /** @type {string | null} what the health live region last announced a change of; null before the first draw */
+  healthSig: null,
+  /** @type {import('./screen.mjs').Screen | null} */
+  screen: null,
   graphKey: '',
   /** @type {Map<string, { g: SVGGElement, rect: SVGRectElement, sub: SVGTextElement, title: SVGTitleElement, spoke: SVGPathElement | null, box: NodeBox }>} */
   nodeEls: new Map(),
@@ -254,15 +268,12 @@ function onLiveEvent(ev) {
   if (app.cursor === null && ev.type === 'handoff') pulse(ev);
 }
 
-renderDesk(null);
-
 function connect() {
-  const conn = $('conn');
   const ws = new WebSocket(`ws://${location.host}/ws`);
   ws.onopen = () => {
     app.retryMs = 1000;
-    conn.textContent = 'live';
-    conn.className = 'conn ok';
+    app.conn = { live: true, text: 'live' };
+    renderScreen();
   };
   ws.onmessage = (m) => {
     const msg = JSON.parse(String(m.data));
@@ -282,55 +293,156 @@ function connect() {
     } else if (msg.type === 'run_reset') {
       if (msg.run_id === app.runId) void loadRun(msg.run_id);
     } else if (msg.type === 'desk') {
-      renderDesk(msg);
+      app.desk = msg;
+      renderScreen();
     } else if (msg.type === 'run_evicted') {
       app.runs.delete(msg.run_id);
       render();
     }
   };
   ws.onclose = () => {
-    conn.textContent = `disconnected, retrying in ${Math.round(app.retryMs / 1000)}s`;
-    conn.className = 'conn down';
+    app.conn = { live: false, text: `disconnected, retrying in ${Math.round(app.retryMs / 1000)}s` };
+    renderScreen();
     setTimeout(connect, app.retryMs);
     app.retryMs = Math.min(app.retryMs * 2, 10_000);
   };
 }
 
-// ------------------------------------------------------------------ desk
+// ------------------------------------------------------------------ screen
 
 /**
- * Draws the desk panel. Every string goes in as text; a link is made only from an address `safeHref` allowed.
- * @param {import('./desk.mjs').DeskState | null} state
+ * Draws the desk screen from the model `buildScreen` makes. Every string goes in as text; a link is made only
+ * from an address `safeHref` allowed. The model is drawn again only when it changes, so focus survives the clock.
  */
-function renderDesk(state) {
-  const v = deskView(state);
-  const body = $('desk-body');
-  body.hidden = !v.available;
-  $('desk-when').textContent = v.available ? `drawn ${fmtClock(v.drawnAt)}` : '';
-  if (!v.available) {
-    $('desk-state').textContent = v.message;
-    return;
+function renderScreen() {
+  const m = buildScreen({ desk: app.desk, runs: [...app.runs.values()], now: Date.now(), lim: limits(app.config), th: app.thresholds, conn: app.conn, seen: app.seen });
+  app.screen = m;
+  const sig = JSON.stringify(m);
+  if (sig === app.screenSig) return;
+  app.screenSig = sig;
+  const main = $('screen');
+  const focused = main.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement).dataset.focus : undefined;
+
+  // Tell assistive tech when health changes (the connection above all), not on every redraw; the first draw is silent.
+  const said = healthAnnouncement(m.health);
+  if (said.sig !== app.healthSig) {
+    if (app.healthSig !== null) $('health-live').textContent = said.text;
+    app.healthSig = said.sig;
   }
-  $('desk-state').textContent = v.quiet ? 'Nothing waiting.' : '';
-  $('desk-state').className = v.quiet ? 'desk-quiet' : 'muted';
-  for (const [id, rows] of /** @type {const} */ ([['todo', v.todo], ['decisions', v.decisions]])) {
-    $(`desk-${id}-n`).textContent = String(rows.length);
-    $(`desk-${id}-h`).hidden = rows.length === 0;
-    const ul = $(`desk-${id}`);
-    ul.hidden = rows.length === 0;
-    ul.replaceChildren(
-      ...rows.map((r) => {
-        const li = html('li', { class: 'desk-item' });
-        li.append(html('span', { class: 'desk-kind' }, r.label));
-        if (r.href) li.append(html('a', { href: r.href, rel: 'noopener noreferrer', target: '_blank' }, r.text));
-        else li.append(document.createTextNode(r.text));
-        li.append(document.createTextNode(r.detail));
-        return li;
-      }),
-    );
+  $('health').replaceChildren(
+    ...m.health.map((h) => {
+      const li = html('li', { class: `health-item ${h.level}` });
+      li.append(html('span', { class: 'health-icon', 'aria-hidden': 'true' }, h.icon), html('span', { class: 'health-label' }, `${h.label}: `), document.createTextNode(h.text));
+      return li;
+    }),
+  );
+
+  $('needs-n').textContent = String(m.needs.length);
+  $('needs-note').textContent = m.needsNote;
+  $('needs-note').hidden = m.needsNote === '';
+  $('needs-list').replaceChildren(
+    ...m.needs.map((n) => {
+      const li = html('li', { class: `desk-item ${n.level}` });
+      li.append(html('span', { class: 'desk-kind' }, `${n.level === 'critical' ? '✗' : '⚠'} ${n.label}`));
+      if (n.runId) {
+        const b = html('button', { type: 'button', class: 'linkish', 'data-focus': n.id }, n.text);
+        const runId = n.runId;
+        b.addEventListener('click', () => openRun(runId));
+        li.append(b);
+      } else if (n.href) li.append(html('a', { href: n.href, rel: 'noopener noreferrer', target: '_blank', 'data-focus': n.id }, n.text));
+      else li.append(document.createTextNode(n.text));
+      if (n.detail) li.append(html('span', { class: 'desk-detail' }, ` ${n.detail}`));
+      if (n.age) li.append(html('span', { class: 'desk-age' }, ` · waiting ${n.age}`));
+      return li;
+    }),
+  );
+
+  $('moving-n').textContent = String(m.movingCount);
+  $('moving-note').hidden = m.movingCount > 0;
+  $('moving-groups').replaceChildren(
+    ...m.moving.map((g) => {
+      const sec = html('section', { class: 'project' });
+      const hid = `project-${g.project.replace(/[^a-z0-9]+/gi, '-')}`;
+      sec.setAttribute('aria-labelledby', hid);
+      sec.append(html('h3', { class: 'sub-h', id: hid }, g.project));
+      const ul = html('ul', { class: 'moving-list' });
+      for (const r of g.rows) {
+        const li = html('li', { class: `moving-row${r.changed ? ' changed' : ''}` });
+        const b = html('button', { type: 'button', class: 'moving-main', 'data-focus': r.id });
+        b.append(html('span', { class: 'moving-state' }, r.state), html('span', { class: 'moving-cmd' }, r.cmd), html('span', { class: 'moving-what' }, r.what));
+        if (r.inState) b.append(html('span', { class: 'moving-age' }, `${r.inState} since last change`));
+        if (r.changed) b.append(html('span', { class: 'badge changed-badge' }, '● changed since you looked'));
+        for (const x of r.badges) b.append(html('span', { class: `badge ${x.kind}` }, `${x.kind === 'stuck' ? '⚠' : '✗'} ${x.text}`));
+        b.addEventListener('click', () => openRun(r.runId));
+        li.append(b);
+        if (r.activity) li.append(html('span', { class: 'moving-activity' }, r.activity));
+        if (r.units.length || r.unitsEnded) {
+          const us = html('ul', { class: 'moving-units' });
+          for (const u of r.units) {
+            const ui = html('li');
+            ui.append(html('strong', {}, u.tag), document.createTextNode(` ${u.state}`));
+            for (const x of u.badges) ui.append(html('span', { class: `badge ${x.kind}` }, `${x.kind === 'stuck' ? '⚠' : '✗'} ${x.text}`));
+            us.append(ui);
+          }
+          if (r.unitsEnded) us.append(html('li', { class: 'muted' }, `+${r.unitsEnded} ended`));
+          li.append(us);
+        }
+        ul.append(li);
+      }
+      sec.append(ul);
+      return sec;
+    }),
+  );
+
+  $('done-n').textContent = String(m.done.length + m.doneMore);
+  $('done-note').hidden = m.done.length > 0;
+  $('done-list').replaceChildren(
+    ...m.done.map((d) => {
+      const li = html('li', { class: 'done-item' });
+      li.append(html('span', { class: 'desk-kind done-kind' }, `✓ ${d.label}`));
+      if (d.href) li.append(html('a', { href: d.href, rel: 'noopener noreferrer', target: '_blank' }, d.text));
+      else li.append(document.createTextNode(d.text));
+      if (d.when) li.append(html('span', { class: 'desk-age' }, ` · ${d.when}`));
+      return li;
+    }),
+  );
+  if (m.doneMore) $('done-list').append(html('li', { class: 'muted' }, `+${m.doneMore} more`));
+
+  $('foot-tokens').textContent = m.footer.tokens;
+  $('foot-cache').textContent = m.footer.cache;
+  $('foot-cache').className = m.footer.drop ? 'cache-drop' : '';
+  if (focused) /** @type {HTMLElement | null} */ (main.querySelector(`[data-focus="${CSS.escape(focused)}"]`))?.focus();
+}
+
+/** The owner has looked: remember where every run stands, so the next change shows. */
+function markSeen() {
+  if (!app.screen) return;
+  app.seen = { ...app.screen.seen };
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify(app.seen));
+  } catch {
+    // Storage full or refused: the highlight just does not persist.
   }
-  const notRun = v.notRun.length ? ` · did not run: ${v.notRun.join('; ')}` : '';
-  $('desk-foot').textContent = `${v.doneCount} done since ${fmtClock(state && state.available ? state.desk.doneSince : v.drawnAt)} · last good poll ${v.lastGoodPoll ? fmtClock(v.lastGoodPoll) : 'never'}${notRun}`;
+  renderScreen();
+}
+
+/** @param {string} runId */
+function openRun(runId) {
+  void loadRun(runId);
+  setDrawer(true);
+}
+
+/** @param {boolean} open */
+function setDrawer(open) {
+  $('drawer').hidden = !open;
+  $('drawer-toggle').setAttribute('aria-expanded', String(open));
+  // The drawer is a modal over the page: what it covers cannot take focus (WCAG 2.4.11). Closing it makes
+  // the header reachable again first, so focus can return to the toggle.
+  for (const el of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(PAGE_REGIONS))) el.inert = open;
+  if (open) {
+    $('drawer-title').focus();
+    render();
+  } else $('drawer-toggle').focus();
 }
 
 // ------------------------------------------------------------------ header
@@ -936,6 +1048,19 @@ function renderUnits() {
 }
 
 function wire() {
+  app.seen = parseSeen(localStorage.getItem(SEEN_KEY));
+  $('drawer-toggle').addEventListener('click', () => setDrawer(Boolean($('drawer').hidden)));
+  $('drawer-close').addEventListener('click', () => setDrawer(false));
+  // Escape closes the drawer from anywhere, not only while focus is inside it.
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('drawer').hidden) setDrawer(false);
+  });
+  $('mark-seen').addEventListener('click', markSeen);
+  // Leaving the tab is a look: what changed while away shows when the owner comes back.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') markSeen();
+  });
+  addEventListener('pagehide', markSeen);
   $('run-select').addEventListener('change', (e) => {
     const id = /** @type {HTMLSelectElement} */ (e.target).value;
     if (id) void loadRun(id);
@@ -976,6 +1101,8 @@ function wire() {
   });
   // The clock: durations and stuck alerts move while nothing is written.
   setInterval(() => {
+    renderScreen();
+    if ($('drawer').hidden) return;
     if (app.cursor === null && app.runId) render();
     else renderOffice(Date.now());
   }, 1000);

@@ -15,6 +15,8 @@ export interface DeskItem {
   title: string;
   url: string | null;
   at: string | null;
+  /** For a to-do item, when it began to wait on the owner (or the PR's last update); null for done items and older files. */
+  waitingSince: string | null;
   since: string | null;
   by: string[];
   botsOnly: boolean;
@@ -55,6 +57,7 @@ function item(v: unknown): DeskItem | null {
     title: str(v.title) ?? '',
     url: str(v.url),
     at: str(v.at),
+    waitingSince: str(v.waitingSince),
     since: str(v.since),
     by: list(v.by).flatMap((a) => (typeof a === 'string' ? [a] : [])),
     botsOnly: v.botsOnly === true,

@@ -1,6 +1,6 @@
 # The monitor's one screen
 
-Approved by the owner on 2026-12-13 (issue #21). Build option 0 first (#74), then option A (#75, not started).
+Approved by the owner on 2026-12-13 (issue #21). Build option 0 first (#74), then option A (#75, built).
 
 The screen answers two questions at a glance: what waits on the owner, and what is moving. It is open all day, so it is quiet by default and what waits stands out. Moving is grouped by project.
 
@@ -21,7 +21,7 @@ Neither chosen step needs a join between monitor runs and PRs. That join does no
 
 ## Option A
 
-Added on the same model, not before the owner starts #75:
+Built on the same model (#75):
 
 - Health: last good poll, could-not-run, missed windows, gone-quiet runs, connection. `STOP` comes at step 4 and pause at step 9.
 - Needs you: permission prompts and failed turns first, then PR to-dos by age, then turn-ended waits older than 10 minutes. A plain turn end shows as "at prompt" under Moving.
@@ -38,6 +38,17 @@ MOVING     vig-crew  /pm  3 units  reviewer running 12m  [stuck]
 DONE       PR #9 merged | PR #11 approved
 tokens today 410k (captured sessions only)
 ```
+
+### Built (2026-12-13)
+
+The screen is `tools/monitor/ui/screen.mjs` (every decision, with table tests) drawn by `ui/app.mjs`; the earlier views sit in a drawer opened by the *Details* button. Choices the design left open:
+
+- `desk.json` items gained `waitingSince` (to-do items only): the first unanswered comment, the changes-requested review or the stall, else the PR's last update. It orders "PR to-dos by age"; `desk.md` is unchanged.
+- Runs come from run summaries, so the alert rules are applied to a summary: stuck means an agent working or waiting while the whole run has had no event for `stuckMinutes`; repeated rejections are counted per unit when a run has units. A permission prompt, a failed turn or a turn-end wait is read from the run summary's `asks`, built from each waiting agent's own state and time (not the run's latest event, which a sibling's event replaces); a failed turn stops asking once that agent says anything again, and a permission prompt or failed turn stays under Needs you after the run goes quiet (a turn end does not: a session closed at its prompt looks the same, so it counts as gone quiet).
+- The page behind the drawer is `inert` while it is open (the drawer is a modal dialog); the health strip's changes are announced through a live region.
+- A run that needs the owner is listed once, under Needs you, not again under Moving.
+- "Time in state" is the time since the run's last meaningful event. "Since last look" is kept as each run's signature in `localStorage`, saved when the tab is left or closed or on *Mark all seen*.
+- Tokens today sum runs that started since local midnight; the cache-hit drop names the worst run under the floor (runs under 20k tokens are not judged, as in the alert strip).
 
 ## Limits that apply
 
