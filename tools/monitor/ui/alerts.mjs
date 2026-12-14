@@ -80,14 +80,16 @@ export function computeAlerts(run, events, th, now, { hubs = ['orchestrator'], o
     cache.set(key, series);
   }
   for (const [key, { agent, id, list }] of cache) {
-    // An agent's first measured call has nothing before it to drop from, and a
-    // fresh agent's first call is mostly cache writes: never an alert.
-    if (list.length < 2) continue;
+    // A turn-by-turn series (the orchestrator, no id) needs a call before the
+    // latest to drop from: its first call is mostly cache writes. A subagent
+    // writes one cache_stats at its end, a whole-run total and not a first
+    // call, so that one sample is judged against the floor with no "was".
+    if (list.length < 2 && !id) continue;
     const last = list[list.length - 1];
     const hit = /** @type {number} */ (last.metrics?.cache_hit);
     // Judge the rates as displayed, so the text never reads "60%, floor 60%".
     if (Math.round(hit * 100) >= Math.round(th.cacheHitFloor * 100)) continue;
-    const prev = list[list.length - 2].metrics?.cache_hit;
+    const prev = list[list.length - 2]?.metrics?.cache_hit;
     const trend = typeof prev === 'number' ? ` (was ${fmtPct(prev)})` : '';
     const shared = [...cache.values()].some((o) => o.agent === agent && o.id !== id);
     const unit = id ? run.units?.[id] : null;

@@ -14,11 +14,13 @@ test('cache alert agrees with the rounded percentages it prints', () => {
   }
 });
 
-test('cache alert is judged per agent instance, and a first call never alerts', () => {
+test('cache alert is judged per agent instance, and an orchestrator first call never alerts', () => {
   const cases = [
-    ['new workflow agent low, other one high earlier', [call('workflow-subagent', 'a1', 0.9, 'e1'), call('workflow-subagent', 'a2', 0.48, 'e2')], []],
+    ['new workflow agent low, other one high earlier: no "was" from another agent', [call('workflow-subagent', 'a1', 0.9, 'e1'), call('workflow-subagent', 'a2', 0.48, 'e2')], ['workflow-subagent (a2) cache hit 48%, floor 60%']],
+    ['subagent whole-run total above floor', [call('workflow-subagent', 'a1', 0.9, 'e1')], []],
     ['same workflow agent drops', [call('workflow-subagent', 'a1', 0.9, 'e1'), call('workflow-subagent', 'a2', 0.8, 'e2'), call('workflow-subagent', 'a1', 0.48, 'e3')], ['workflow-subagent (a1) cache hit 48% (was 90%), floor 60%']],
-    ['single low call', [call('workflow-subagent', 'a1', 0.3, 'e1')], []],
+    ['subagent single whole-run total below floor, no "was"', [call('senior', 's1', 0.3, 'e1')], ['senior cache hit 30%, floor 60%']],
+    ['orchestrator first call low', [call('orchestrator', null, 0.3, 'e1')], []],
     ['no id: keyed by name', [call('senior', null, 0.9, 'e1'), call('senior', null, 0.4, 'e2')], ['senior cache hit 40% (was 90%), floor 60%']],
   ];
   for (const [name, events, texts] of cases) {
