@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseSettings } from '../settings.ts';
-import { intervalMinutes, isDue, missedWindow } from './due.ts';
+import { fastPolling, intervalMinutes, isDue, missedWindow } from './due.ts';
 
 const watch = parseSettings({ who: { login: 'me' }, state: { dir: '/s' }, watch: { repos: ['a/b'] } }).watch;
 /** Local times, so the tests hold in any time zone. */
@@ -35,4 +35,30 @@ test('a gap longer than twice the interval is a missed window, and the switch be
     [at(2), at(9), true],
   ];
   for (const [last, now, missed] of rows) assert.equal(missedWindow(last, now, watch), missed, `${last} -> ${now}`);
+});
+
+test('fast polling polls every minute until its time and the normal values apply again after it, with no write', () => {
+  const fast = { ...watch, fastPollUntil: at(10).toISOString() };
+  const rows: [Date, number][] = [[at(9, 59), 1], [at(10), 5], [at(10, 1), 5], [at(2), 1]];
+  for (const [now, minutes] of rows) assert.equal(intervalMinutes(now, fast), minutes, now.toString());
+  // At night it is 30 normally, and 1 while fast; the same clock, the same file.
+  assert.equal(intervalMinutes(at(2), { ...fast, fastPollUntil: at(3).toISOString() }), 1);
+  assert.equal(intervalMinutes(at(3), { ...fast, fastPollUntil: at(3).toISOString() }), 30);
+  assert.deepEqual([fastPolling(at(9), fast), fastPolling(at(10), fast), fastPolling(at(9), watch)], [true, false, false]);
+  // A poll a minute ago is due while fast, not due at the day's 5 minutes.
+  assert.deepEqual([isDue(at(9, 58), at(9, 59), intervalMinutes(at(9, 59), fast), 60), isDue(at(10, 1), at(10, 2), intervalMinutes(at(10, 2), fast), 60)], [true, false]);
+});
+
+test('fast polling is no missed window: a poll made before it began, or a slow tick, is not a gap', () => {
+  const fast = { ...watch, fastPollUntil: at(3).toISOString() };
+  // Last poll 02:00 at night, fast switched on at 02:20; and day: 09:55 then fast at 09:58.
+  assert.equal(missedWindow(at(2), at(2, 20), fast), false);
+  assert.equal(missedWindow(at(9, 55), at(9, 58), { ...watch, fastPollUntil: at(11).toISOString() }), false);
+  // A 5-minute tick while fast: the interval is the tick, and the gap between ticks is no miss.
+  const slow = { ...watch, fastPollUntil: at(11).toISOString() };
+  assert.equal(intervalMinutes(at(10, 5), slow, 300), 5);
+  assert.equal(intervalMinutes(at(10, 5), slow, 30), 1);
+  assert.equal(missedWindow(at(10), at(10, 5), slow), false);
+  // A real miss is still one.
+  assert.equal(missedWindow(at(2), at(9), fast), true);
 });

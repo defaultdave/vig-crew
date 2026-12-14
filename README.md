@@ -11,7 +11,7 @@ Scripts do the noticing and bookkeeping. Models are called by scripts, for named
 
 It is company agnostic: a settings file (`~/.config/vig-crew/settings.json`, see `settings.example.json`) decides what it watches and how it runs.
 
-The local monitor (a read-only dashboard of runs and agents, fed by a hook) is in `tools/monitor`; see its README. It shows the desk too: notify writes `desk.json` beside `desk.md`, and the monitor's desk panel draws it.
+The local monitor (a dashboard of runs and agents, fed by a hook, read-only apart from a Settings panel that edits poll times, day hours, stalled hours, idle minutes and a timed fast poll) is in `tools/monitor`; see its README, section "Settings". It shows the desk too: notify writes `desk.json` beside `desk.md`, and the monitor's desk panel draws it.
 
 Status: the watch-and-alert part (poll, notify, the desk, Mac notifications, chat when away, the baseline and the schedule) is built and running, with its gate under way. The monitor, CI, the App route for agents and the box are built. The lanes that prove, review and fix (steps 3 to 11) are not built yet. A second machine can run the read-only slice today: `docs/second-machine.md`. See the "Now" line in `docs/plan.md` for details and `docs/rfc.md` for the design.
 

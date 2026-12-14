@@ -8,9 +8,12 @@
 //   GET /api/runs              run summaries, newest activity first
 //   GET /api/runs/:id          one run: summary, folded state, per-unit states, every event
 //   GET /api/verdict?path=…    a verdict file named by an event's verdict_ref
+//   GET /api/settings         the settings file's values, and what may be edited
+//   POST /api/settings        change editable values (Origin, JSON, per-start token, If-Match version)
 //   GET /ws                    WebSocket: hello, the desk, then one message per event or desk change
 //   GET /, /ui/*, /shared/*    the dashboard and its shared code
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -18,10 +21,13 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { isVerdictPath, redact } from '../../emit/lib.mjs';
 import { HOST, TOOL_DIR, type ServerConfig } from './config.ts';
 import { watchDesk, type DeskState, type DeskWatcher } from './desk.ts';
-import { BASE_HEADERS, allowedHost, allowedOrigin, sendError, sendFile, sendJson, staticPath } from './http.ts';
+import { BASE_HEADERS, allowedHost, allowedOrigin, sendError, sendFile, sendJson, staticPath, writeRefusal } from './http.ts';
+import { homeRoot, locate, save, viewOf } from './settings.ts';
+import { defaultPath } from '../../../../src/settings.ts';
 import { asEvent, createStore, type Store } from './runs.ts';
 import { createTailer, type Tailer } from './tail.ts';
 
+const TOKEN_META = '<meta name="monitor-token" content="">';
 const PING_MS = 30_000;
 const VERDICT_MAX_BYTES = 256 * 1024;
 
@@ -48,6 +54,8 @@ export interface StartOptions {
   /** Poll the events directory (default true; tests drive scans by hand). */
   poll?: boolean;
   log?: (msg: string) => void;
+  /** The settings file the page may edit (default: the owner's settings path), the folder it must be inside (default: home), and the clock. */
+  settings?: { file?: string; root?: string; now?: () => Date };
 }
 
 /** A running server. */
@@ -72,6 +80,11 @@ const PLACEHOLDER = `<!doctype html><meta charset="utf-8"><title>vig-crew-monito
  */
 export async function startServer(opts: StartOptions): Promise<RunningServer> {
   const { config, log = () => {} } = opts;
+  const settingsFile = opts.settings?.file ?? defaultPath();
+  const settingsRoot = opts.settings?.root ?? homeRoot();
+  const now = opts.settings?.now ?? (() => new Date());
+  // Handed to the page inside its own HTML, never through an endpoint another origin could read.
+  const token = crypto.randomBytes(32).toString('hex');
   const idleMs = config.idleMinutes * 60_000;
   const store = createStore(config.maxRuns, idleMs, config.endAfterMinutes * 60_000);
   let port = config.port;
@@ -143,10 +156,44 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     }
   };
 
+  const SETTINGS_BODY_MAX = 4096;
+  const postSettings = (req: http.IncomingMessage, res: http.ServerResponse): void => {
+    const refusal = writeRefusal({ host: req.headers.host, origin: req.headers.origin, contentType: req.headers['content-type'], token: req.headers['x-monitor-token'] as string | undefined }, port, token);
+    if (refusal) return sendError(res, refusal.status, refusal.message);
+    const match = /^"([0-9a-f]{32})"$/.exec(String(req.headers['if-match'] ?? ''));
+    if (!match) return sendError(res, 428, 'If-Match with the version the page loaded is required');
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size <= SETTINGS_BODY_MAX) chunks.push(c);
+    });
+    req.on('end', () => {
+      if (size > SETTINGS_BODY_MAX) return sendError(res, 413, 'body too large');
+      let body: unknown;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch {
+        return sendError(res, 400, 'body is not JSON');
+      }
+      try {
+        const result = save(settingsFile, settingsRoot, match[1], body, now());
+        if (result.status === 200) return sendJson(res, 200, result.view);
+        if (result.status === 400) return sendJson(res, 400, { errors: result.errors });
+        if (result.status === 409) return sendJson(res, 409, { error: result.error, version: result.version });
+        return sendError(res, result.status, result.error);
+      } catch (e) {
+        log(`settings write: ${(e as Error).message}`);
+        sendError(res, 500, 'could not write the settings file');
+      }
+    });
+  };
+
   const handle = (req: http.IncomingMessage, res: http.ServerResponse): void => {
     if (!allowedHost(req.headers.host, port) || !allowedOrigin(req.headers.origin, port)) return sendError(res, 403, 'forbidden host or origin');
+    if (req.method === 'POST' && req.url?.split('?')[0] === '/api/settings') return postSettings(req, res);
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.setHeader('allow', 'GET, HEAD');
+      res.setHeader('allow', 'GET, HEAD, POST (only /api/settings)');
       return sendError(res, 405, 'read-only');
     }
     const url = new URL(req.url ?? '/', `http://${HOST}:${port}`);
@@ -157,6 +204,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
       return sendJson(res, 200, { ok: true, ...store.stats(), parseErrors, clients: clients.size, watcherRoots: watcher?.roots() ?? [], uptime_s: Math.round(process.uptime()) });
     }
     if (p === '/api/config') return sendJson(res, 200, publicConfig());
+    if (p === '/api/settings') return sendJson(res, 200, viewOf(locate(settingsFile, settingsRoot), settingsFile));
     if (p === '/api/runs') return sendJson(res, 200, store.list());
     if ((m = /^\/api\/runs\/([^/]+)$/.exec(p))) {
       const runId = decodeURIComponent(m[1]);
@@ -169,7 +217,11 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     const head = req.method === 'HEAD';
     if (p === '/' || p === '/index.html') {
       const index = path.join(TOOL_DIR, 'ui', 'index.html');
-      if (fs.existsSync(index)) return sendFile(res, index, head);
+      if (fs.existsSync(index)) {
+        const page = Buffer.from(fs.readFileSync(index, 'utf8').replace(TOKEN_META, `<meta name="monitor-token" content="${token}">`));
+        res.writeHead(200, { ...BASE_HEADERS, 'content-type': 'text/html; charset=utf-8', 'content-length': page.length });
+        return void res.end(head ? undefined : page);
+      }
       const body = PLACEHOLDER.replace('PORT', String(port));
       res.writeHead(200, { ...BASE_HEADERS, 'content-type': 'text/html; charset=utf-8' });
       return void res.end(head ? undefined : body);

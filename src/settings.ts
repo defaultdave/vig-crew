@@ -20,6 +20,8 @@ export type Settings = {
     dayHours: { start: number; end: number };
     /** Quiet hours after which the owner's PR, waiting on review, counts as stalled. A starting guess. */
     stalledHours: number;
+    /** Until this ISO time every tick polls (fast polling, set from the monitor); after it the day and night values apply again, with no further write. Absent when off. */
+    fastPollUntil?: string;
   };
   /** How alerts reach the owner beyond the desk and the Mac notification (RFC 5.5, 5.7). */
   alerts: {
@@ -199,6 +201,19 @@ function boxOf(raw: Partial<NonNullable<Settings['box']>> | null | undefined, er
   return { profile: profile as string, colima, docker, colimaVersion: colimaVersion as string, workDir: expand(workDir as string), ...limits };
 }
 
+/** The settings file is not valid: `errors` holds one line per problem, each starting with the key it concerns (`watch.dayHours: ...`). */
+export class SettingsError extends Error {
+  errors: string[];
+  constructor(errors: string[]) {
+    super(`settings:\n  ${errors.join('\n  ')}`);
+    this.errors = errors;
+  }
+}
+
+/** An ISO-8601 time with a zone, as `Date.prototype.toISOString` writes it or with an offset. */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+export const isIsoTime = (v: unknown): v is string => typeof v === 'string' && ISO_TIME.test(v) && !Number.isNaN(Date.parse(v));
+
 export function parseSettings(raw: unknown): Settings {
   const errors: string[] = [];
   const s = raw as (Omit<Partial<Settings>, 'alerts' | 'schedule' | 'baseline' | 'agent' | 'testbed' | 'box'> & { alerts?: Partial<Settings['alerts']>; schedule?: Partial<Settings['schedule']>; baseline?: Partial<Settings['baseline']>; agent?: Partial<NonNullable<Settings['agent']>> | null; testbed?: Partial<NonNullable<Settings['testbed']>> | null; box?: Partial<NonNullable<Settings['box']>> | null }) | null;
@@ -236,6 +251,10 @@ export function parseSettings(raw: unknown): Settings {
   const stalledHours = s.watch?.stalledHours ?? 24;
   if (!(isNum(stalledHours) && stalledHours >= 1)) errors.push('watch.stalledHours: at least 1');
 
+  // Past values are fine here: an expired fast-poll time is simply over. The editor bounds a new one.
+  const fastPollUntil = s.watch?.fastPollUntil ?? null;
+  if (fastPollUntil !== null && !isIsoTime(fastPollUntil)) errors.push('watch.fastPollUntil: an ISO time with a zone, such as 2026-12-14T15:30:00Z');
+
   const alerts = s.alerts ?? {};
   const idleMinutes = alerts.idleMinutes ?? 15;
   if (!(isNum(idleMinutes) && idleMinutes >= 1)) errors.push('alerts.idleMinutes: at least 1');
@@ -268,8 +287,8 @@ export function parseSettings(raw: unknown): Settings {
   const box = boxOf(s.box, errors);
   if (agent === null && s.testbed) errors.push('testbed: needs the "agent" section');
 
-  if (errors.length) throw new Error(`settings:\n  ${errors.join('\n  ')}`);
-  return { who: { login: s.who!.login, teams, agents }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat }, schedule: { tickSeconds }, baseline: { windowDays }, agent: agent === null ? null : { appConfig: expand(agent.appConfig as string), repo: agent.repo as string, repos: agentRepos, branchPrefix: agent.branchPrefix ?? 'agent/' }, testbed, box };
+  if (errors.length) throw new SettingsError(errors);
+  return { who: { login: s.who!.login, teams, agents }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours, ...(fastPollUntil === null ? {} : { fastPollUntil }) }, alerts: { idleMinutes, chat }, schedule: { tickSeconds }, baseline: { windowDays }, agent: agent === null ? null : { appConfig: expand(agent.appConfig as string), repo: agent.repo as string, repos: agentRepos, branchPrefix: agent.branchPrefix ?? 'agent/' }, testbed, box };
 }
 
 export function loadSettings(path = defaultPath()): Settings {

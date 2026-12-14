@@ -16,6 +16,7 @@ import { QUIET_ICON, STATUS_ICON, fmtClock, fmtDuration, fmtPct, fmtTokens, node
 import { cardModel, followTarget, groupRuns, initialRun, limits, statusAt } from './office.mjs';
 import { unitRows } from './units.mjs';
 import { buildScreen, healthAnnouncement, parseSeen } from './screen.mjs';
+import { FAST_CHOICES, FIELDS, fastPatch, fastStatus, formModel, patchFrom } from './settings.mjs';
 import { agentNames, edgeEnds, eventText, needsName } from './names.mjs';
 
 /**
@@ -63,6 +64,10 @@ const app = {
   conn: { live: false, text: 'connecting…' },
   /** @type {Record<string, string> | null} where each run stood when the owner last looked; null: never */
   seen: null,
+  /** @type {any} what GET /api/settings last gave when the panel was opened or saved: { ok, path, version, editable, shown, ... } */
+  settings: null,
+  /** @type {string | null} the stored fast-poll time, kept fresh in the background for the health strip */
+  fastUntil: null,
   screenSig: '',
   /** @type {string | null} what the health live region last announced a change of; null before the first draw */
   healthSig: null,
@@ -315,7 +320,7 @@ function connect() {
  * from an address `safeHref` allowed. The model is drawn again only when it changes, so focus survives the clock.
  */
 function renderScreen() {
-  const m = buildScreen({ desk: app.desk, runs: [...app.runs.values()], now: Date.now(), lim: limits(app.config), th: app.thresholds, conn: app.conn, seen: app.seen });
+  const m = buildScreen({ desk: app.desk, runs: [...app.runs.values()], now: Date.now(), lim: limits(app.config), th: app.thresholds, conn: app.conn, seen: app.seen, fastUntil: app.fastUntil });
   app.screen = m;
   const sig = JSON.stringify(m);
   if (sig === app.screenSig) return;
@@ -443,6 +448,179 @@ function setDrawer(open) {
     $('drawer-title').focus();
     render();
   } else $('drawer-toggle').focus();
+}
+
+// ------------------------------------------------------------------ settings
+
+/** The per-start value the server put in this page's own HTML; a write must send it back. */
+const monitorToken = () => document.querySelector('meta[name="monitor-token"]')?.getAttribute('content') ?? '';
+
+/** @param {string} text @param {boolean} [bad] */
+function settingsStatus(text, bad = false) {
+  const el = $('settings-status');
+  el.textContent = text;
+  el.className = bad ? 'settings-status field-error' : 'settings-status';
+}
+
+/** Reads the settings from the server; the view when it answered, else null. */
+async function fetchSettings() {
+  try {
+    const res = await fetch('/api/settings');
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps the health strip's fast-poll time fresh while the panel is shut; never touches an open form. */
+async function refreshFastUntil() {
+  const view = await fetchSettings();
+  app.fastUntil = view?.ok ? view.editable.watch.fastPollUntil : null;
+}
+
+/**
+ * Sends a change. 200 gives the new view; 400 gives errors by field; 409 means the file changed since it was loaded.
+ * @param {Record<string, unknown>} patch
+ * @returns {Promise<{ ok: true } | { ok: false, errors: Record<string, string> }>}
+ */
+async function postSettings(patch) {
+  /** @type {Response} */
+  let res;
+  try {
+    res = await fetch('/api/settings', { method: 'POST', headers: { 'content-type': 'application/json', 'x-monitor-token': monitorToken(), 'if-match': `"${app.settings.version}"` }, body: JSON.stringify(patch) });
+  } catch {
+    return { ok: false, errors: { _file: 'could not reach the monitor' } };
+  }
+  const body = await res.json().catch(() => ({}));
+  if (res.ok) {
+    app.settings = body;
+    app.fastUntil = body.editable.watch.fastPollUntil;
+    return { ok: true };
+  }
+  if (res.status === 409) return { ok: false, errors: { _file: `${body.error} (close and reopen Settings)` } };
+  return { ok: false, errors: body.errors ?? { _file: body.error ?? `refused (${res.status})` } };
+}
+
+/** @param {Record<string, string>} errors */
+function showErrors(errors) {
+  for (const f of FIELDS) {
+    const msg = errors[f.group] ?? '';
+    // A group's message sits under its first input; the others flag themselves and point at it (aria-describedby).
+    $(`err-${f.path}`).textContent = msg && firstOfGroup(f).path === f.path ? msg : '';
+    $(`in-${f.path}`).setAttribute('aria-invalid', String(msg !== ''));
+  }
+  $('settings-file-error').textContent = errors._file ?? '';
+}
+
+/**
+ * @param {{ path: string, group: string }} f
+ * The first field of a field's group: where the group's one error message is written. */
+function firstOfGroup(f) {
+  return FIELDS.find((o) => o.group === f.group) ?? f;
+}
+
+/** @param {[string, string][]} rows */
+function defList(rows) {
+  const dl = html('dl');
+  for (const [k, v] of rows) dl.append(html('dt', {}, k), html('dd', {}, v));
+  return dl;
+}
+
+/** Draws the panel from `app.settings`. With `keepForm`, the inputs and what was typed in them stay as they are. */
+function renderSettings(keepForm = false) {
+  const view = app.settings;
+  if (!view?.ok) {
+    $('settings-note').textContent = view ? `${view.reason}${view.errors.length ? `: ${view.errors.join('; ')}` : ''}` : 'The monitor could not read the settings.';
+    for (const id of ['settings-form', 'fast', 'settings-shown']) $(id).hidden = true;
+    return;
+  }
+  $('settings-note').textContent = `Settings file: ${view.path}. A change applies on the next scheduled tick; nothing is reinstalled.`;
+  if (!keepForm) {
+    const model = formModel(view.editable);
+    $('settings-fields').replaceChildren(
+      ...FIELDS.map((f) => {
+        const row = html('div', { class: 'settings-row' });
+        const input = html('input', { id: `in-${f.path}`, name: f.path, type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-describedby': `unit-${f.path} err-${firstOfGroup(f).path}` });
+        input.value = model[f.path] ?? '';
+        row.append(html('label', { for: input.id }, f.label), input, html('span', { id: `unit-${f.path}`, class: 'unit' }, f.unit), html('p', { id: `err-${f.path}`, class: 'field-error', role: 'alert' }));
+        return row;
+      }),
+    );
+    $('settings-file-error').textContent = '';
+  }
+  $('settings-form').hidden = false;
+  $('fast').hidden = false;
+  $('settings-shown').hidden = false;
+
+  const status = fastStatus(view.editable.watch.fastPollUntil, Date.now());
+  $('fast-state').textContent = status ?? 'Off: polling follows the day and night times above.';
+  $('fast-buttons').replaceChildren(
+    ...FAST_CHOICES.map((m) => html('button', { type: 'button', 'data-minutes': String(m) }, `Poll every minute for ${m} min`)),
+    ...(status ? [html('button', { type: 'button', 'data-minutes': 'stop' }, 'Stop fast polling')] : []),
+  );
+
+  const s = view.shown;
+  $('shown-body').replaceChildren(
+    defList([['Who', s.who.login], ['Teams', s.who.teams.join(', ') || 'none']]),
+    defList([['Watched repos', s.watch.repos.join(', ')]]),
+    defList([['Schedule tick', `${s.schedule.tickSeconds} seconds`], ['Schedule label', s.schedule.label ?? 'not usable']]),
+    defList([['State folder', s.state.dir]]),
+    defList([['Chat alerts', s.alerts.chat ? `on (${s.alerts.chat.adapter}, keychain item "${s.alerts.chat.keychainItem}")` : 'off']]),
+    defList([['Agent', s.features.agent ? 'on' : 'off'], ['Box', s.features.box ? 'on' : 'off'], ['Test bed', s.features.testbed ? 'on' : 'off']]),
+  );
+}
+
+/** @param {boolean} open */
+async function setSettings(open) {
+  $('settings').hidden = !open;
+  $('settings-toggle').setAttribute('aria-expanded', String(open));
+  for (const el of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(PAGE_REGIONS))) el.inert = open;
+  if (!open) return void $('settings-toggle').focus();
+  settingsStatus('Loading…');
+  $('settings-title').focus();
+  app.settings = await fetchSettings();
+  renderSettings();
+  // A file that cannot be loaded is said in the live region too, not only in the note under the heading.
+  if (app.settings?.ok) settingsStatus('');
+  else settingsStatus($('settings-note').textContent ?? 'The monitor could not read the settings.', true);
+}
+
+/** @param {Event} e */
+async function onSettingsSubmit(e) {
+  e.preventDefault();
+  const values = Object.fromEntries(FIELDS.map((f) => [f.path, /** @type {HTMLInputElement} */ ($(`in-${f.path}`)).value]));
+  const result = patchFrom(values, app.settings.editable);
+  if ('nothing' in result) return settingsStatus('Nothing changed.');
+  if ('errors' in result) {
+    showErrors(result.errors);
+    return settingsStatus('Not saved: fix the marked fields.', true);
+  }
+  settingsStatus('Saving…');
+  const done = await postSettings(result.patch);
+  if (done.ok) {
+    showErrors({});
+    // The inputs are rebuilt from the saved values; focus goes back to the one that had it.
+    const focusId = document.activeElement instanceof HTMLElement ? document.activeElement.id : '';
+    renderSettings();
+    if (focusId) document.getElementById(focusId)?.focus();
+    return settingsStatus('Saved. The next scheduled tick uses these values.');
+  }
+  showErrors(done.errors);
+  settingsStatus('Not saved.', true);
+}
+
+/** @param {string | undefined} minutes a choice from FAST_CHOICES, or "stop" */
+async function onFast(minutes) {
+  settingsStatus('Saving…');
+  const done = await postSettings(fastPatch(minutes === 'stop' ? null : Number(minutes), Date.now()));
+  if (done.ok) {
+    renderSettings(true);
+    // The buttons are rebuilt: focus the one just pressed, or the first when it is gone (Stop after a stop).
+    const buttons = /** @type {HTMLElement[]} */ ([...$('fast-buttons').querySelectorAll('button')]);
+    (buttons.find((b) => b.dataset.minutes === minutes) ?? buttons[0])?.focus();
+    return settingsStatus(minutes === 'stop' ? 'Fast polling stopped.' : 'Fast polling started.');
+  }
+  settingsStatus(Object.values(done.errors).join('; '), true);
 }
 
 // ------------------------------------------------------------------ header
@@ -1054,7 +1232,19 @@ function wire() {
   // Escape closes the drawer from anywhere, not only while focus is inside it.
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !$('drawer').hidden) setDrawer(false);
+    else if (e.key === 'Escape' && !$('settings').hidden) void setSettings(false);
   });
+  $('settings-toggle').addEventListener('click', () => void setSettings(Boolean($('settings').hidden)));
+  $('settings-close').addEventListener('click', () => void setSettings(false));
+  $('settings-form').addEventListener('submit', (e) => void onSettingsSubmit(e));
+  $('fast-buttons').addEventListener('click', (e) => {
+    const b = /** @type {HTMLElement} */ (e.target).closest('button');
+    if (b) void onFast(b.dataset.minutes);
+  });
+  void refreshFastUntil();
+  setInterval(() => {
+    if ($('settings').hidden) void refreshFastUntil();
+  }, 30_000);
   $('mark-seen').addEventListener('click', markSeen);
   // Leaving the tab is a look: what changed while away shows when the owner comes back.
   document.addEventListener('visibilitychange', () => {

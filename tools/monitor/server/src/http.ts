@@ -2,6 +2,7 @@
 // Origin checks stop a web page on another site from reaching it through DNS
 // rebinding (a hostname that resolves to 127.0.0.1 after the page loads).
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ServerResponse } from 'node:http';
@@ -26,6 +27,34 @@ export function allowedHost(host: string | undefined, port: number): boolean {
 export function allowedOrigin(origin: string | undefined, port: number): boolean {
   if (origin === undefined) return true;
   return LOCAL_NAMES.some((n) => origin === `http://${n}:${port}`);
+}
+
+/** What a write request carries that the guard looks at. */
+export interface WriteRequest {
+  host: string | undefined;
+  origin: string | undefined;
+  contentType: string | undefined;
+  token: string | undefined;
+}
+
+/**
+ * Whether a request may change settings, or the refusal. Stricter than a read: the Origin must be present and be
+ * this server's own (a page on another site always sends one), the body must be declared JSON (a cross-site form
+ * cannot send that without a preflight this server never answers), and the per-start token from the page's own HTML
+ * must match.
+ * @param req the headers that matter
+ * @param port the port the server listens on
+ * @param token the token this start handed out
+ * @returns null when allowed
+ */
+export function writeRefusal(req: WriteRequest, port: number, token: string): { status: 403 | 415; message: string } | null {
+  if (!allowedHost(req.host, port)) return { status: 403, message: 'forbidden host' };
+  if (req.origin === undefined || !allowedOrigin(req.origin, port)) return { status: 403, message: 'forbidden origin' };
+  if (!/^application\/json\s*(;|$)/i.test(req.contentType ?? '')) return { status: 415, message: 'content-type must be application/json' };
+  const a = Buffer.from(req.token ?? '');
+  const b = Buffer.from(token);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { status: 403, message: 'missing or wrong token' };
+  return null;
 }
 
 const TYPES: Record<string, string> = {
@@ -57,6 +86,8 @@ export const BASE_HEADERS = {
   'cache-control': 'no-store',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
+  // The page can change settings: no other site may frame it.
+  'x-frame-options': 'DENY',
 };
 
 /** Sends `body` as JSON. */

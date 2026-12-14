@@ -59,7 +59,7 @@ export async function runTick(deps: TickDeps): Promise<TickResult> {
       const at = now.toISOString();
       const last = readRuns(deps.stateDir).filter((r) => r.lane === 'poll').at(-1);
       const lastPoll = last ? new Date(last.at) : null;
-      const due = isDue(lastPoll, now, intervalMinutes(now, deps.settings.watch), deps.settings.schedule.tickSeconds);
+      const due = isDue(lastPoll, now, intervalMinutes(now, deps.settings.watch, deps.settings.schedule.tickSeconds), deps.settings.schedule.tickSeconds);
       // A gap that long always makes a poll due, and the poll's own run line ends the gap: one gap, one line.
       const missed = missedWindow(lastPoll, now, deps.settings.watch);
       if (missed && last) appendRun(deps.stateDir, scheduleLine(at, 'missed_window', `no poll from ${last.at} to ${at}`, last.at));
