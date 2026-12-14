@@ -9,9 +9,9 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { listPath } from '../names/list.ts';
-import { LAUNCH_AGENT } from '../schedule/install.ts';
+import { agentFile, currentLabel, target } from '../schedule/install.ts';
 import { defaultPath } from '../settings.ts';
-import { failed, format, runChecks } from './checks.ts';
+import { failed, format, jobLoadedFrom, runChecks } from './checks.ts';
 import type { Out, Probe } from './checks.ts';
 
 const TIME_LIMIT_MS = 20_000;
@@ -42,6 +42,8 @@ try {
   const { values } = parseArgs({ options: { settings: { type: 'string' } } });
   const settingsPath = resolve(values.settings ?? defaultPath());
   const engines = (JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as { engines?: { node?: unknown } }).engines?.node;
+  const label = currentLabel();
+  const jobPlist = read(agentFile(label));
   const lines = runChecks({
     run,
     nodeVersion: process.versions.node,
@@ -53,7 +55,8 @@ try {
     writable,
     namesList: listPath(undefined, process.env, settingsPath),
     exists: existsSync,
-    jobPlist: read(LAUNCH_AGENT),
+    jobPlist,
+    jobLoaded: jobPlist === null || process.platform !== 'darwin' ? null : jobLoadedFrom(run('launchctl', ['print', target(label)])),
     home: homedir(),
     tickScript: resolve(root, 'src', 'schedule', 'cli.ts'),
   });

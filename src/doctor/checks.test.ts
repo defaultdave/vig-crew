@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { agentOffCheck, chatCheck, chatKeychainCheck, failed, folderChecks, format, ghLogin, jobNodeOf, loginMatch, minMajor, namesCheck, nodeCheck, protectedFolder, repoCheck, runChecks, scheduleCheck, settingsCheck, stateCheck, toolChecks } from './checks.ts';
+import { jobLoadedFrom, agentOffCheck, chatCheck, chatKeychainCheck, failed, folderChecks, format, ghLogin, jobNodeOf, loginMatch, minMajor, namesCheck, nodeCheck, protectedFolder, repoCheck, runChecks, scheduleCheck, settingsCheck, stateCheck, toolChecks } from './checks.ts';
 import type { Out, Probe } from './checks.ts';
 import { parseSettings } from '../settings.ts';
 
@@ -25,6 +25,7 @@ const probe = (over: Partial<Probe> = {}): Probe => ({
   namesList: '/cfg/names.txt',
   exists: () => true,
   jobPlist: jobPlist(),
+  jobLoaded: true,
   home: '/h/me',
   tickScript: '/code/vig-crew/src/schedule/cli.ts',
   ...over,
@@ -163,6 +164,8 @@ test('schedule: each piece of the job is checked, not only node', () => {
   const rows: [string, Partial<Probe>, string, RegExp?][] = [
     ['off macOS', { platform: 'linux' }, 'info'],
     ['not installed', { jobPlist: null }, 'info'],
+    ['file present but launchd has not loaded it', { jobLoaded: false }, 'warn', /launchd has not loaded it/],
+    ['launchd could not be asked', { jobLoaded: null }, 'ok'],
     ['a good job', {}, 'ok', /running \/opt\/homebrew\/bin\/node on \/code\/vig-crew\/src\/schedule\/cli\.ts/],
     ['relative node', { jobPlist: jobPlist('node') }, 'fail', /not an absolute path/],
     ['node gone', { jobPlist: jobPlist('/gone/node'), exists: (p) => p !== '/gone/node' }, 'fail', /\/gone\/node is gone/],
@@ -249,4 +252,14 @@ test('doctor with chat set runs the keychain check; with chat off it adds no lin
   const lines = runChecks(probe({ settingsText: chatText }));
   assert.ok(lines.some((l) => /keychain item item exists/.test(l.what)));
   assert.ok(!runChecks(probe()).some((l) => /keychain/.test(l.what)));
+});
+
+test('launchctl print says whether the job is loaded: 0 yes, 113 no, anything else unknown', () => {
+  const table: [string, Out, boolean | null][] = [
+    ['loaded', done('gui/501/x = {}'), true],
+    ['no such service', { status: 113, stdout: '', stderr: 'Could not find service' }, false],
+    ['another failure', failure('boom'), null],
+    ['launchctl missing', failure('', 'ENOENT'), null],
+  ];
+  for (const [name, out, want] of table) assert.equal(jobLoadedFrom(out), want, name);
 });
