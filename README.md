@@ -29,9 +29,9 @@ Node 24 or later.
 
 ### Crew tests
 
-The crew's own pieces (agents, skills, hooks) live in `crew/`, empty until they move in; see `crew/README.md` for the rules. Tests for them come in four layers (#53); three run now, none calls a model.
+The crew's own pieces (agents, skills, hooks) live in `crew/` (so far the three read-only reviewers; `npm run crew -- link` installs them into `~/.claude/agents` by symlink); see `crew/README.md` for the rules and the install order. Tests for them come in four layers (#53); three run now, none calls a model.
 
-- Layer 1, `npm run crew-check`: static checks over `crew/` (tools and a model tier declared, a read-only agent with no write tool, publishing pieces with `disable-model-invocation: true`, links that resolve, shell blocks that parse). It also runs inside `npm test`. Fixtures are in `src/crew/fixtures/crew/`.
+- Layer 1, `npm run crew-check`: static checks over `crew/` (tools and a model tier declared, a read-only agent with no write tool, publishing skills with `disable-model-invocation: true` and publishing agents with `publishes: reviewed`, links that resolve, shell blocks that parse). It also runs inside `npm test`. Fixtures are in `src/crew/fixtures/crew/`.
 - Layer 2, `src/crew/hook-runner.ts`: run a hook command with a JSON fixture on stdin and assert its exit, decision and output. `src/crew/emit-hook.test.ts` uses it on the monitor's emit hook; guards get the same treatment as they move in.
 - Layer 3, seeded evals: waits for the `ask` wrapper (step 4). `crew/README.md` records whether `claude plugin eval` covers it.
 - Layer 4, `src/crew/trace.ts`: replay a recorded run (`src/crew/fixtures/traces/*.jsonl`) through the monitor's fold and assert its shape: agent order, a fix-round cap, nothing published.

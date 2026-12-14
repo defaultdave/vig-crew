@@ -10,6 +10,7 @@
     "test": "node --test 'src/**/*.test.ts'",
     "check": "tsc --noEmit",
     "crew-check": "node src/crew/cli.ts",
+    "crew": "node src/crew/main.ts",
     "poll": "node src/poll/cli.ts",
     "baseline": "node src/baseline/cli.ts",
     "notify": "node src/notify/cli.ts",
