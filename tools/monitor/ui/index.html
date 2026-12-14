@@ -10,124 +10,153 @@
   <script type="module" src="/ui/app.mjs"></script>
 </head>
 <body>
+  <a class="skip" href="#screen">Skip to the desk</a>
   <header class="bar">
     <h1>vig-crew-monitor</h1>
-    <label class="field">
-      <span class="field-label">Run</span>
-      <select id="run-select"><option value="">no runs yet</option></select>
-    </label>
-    <label class="check"><input type="checkbox" id="follow" checked> follow new runs</label>
-    <span id="run-status" class="chip" role="status"></span>
-    <span id="run-stats" class="stats"></span>
-    <span id="conn" class="conn" role="status">connecting…</span>
+    <button type="button" id="mark-seen" title="Clear the highlight on rows that changed since you last looked">Mark all seen</button>
+    <button type="button" id="drawer-toggle" aria-expanded="false" aria-controls="drawer">Details: graph, timeline, events, replay</button>
   </header>
 
-  <section class="alerts" aria-label="Alerts">
-    <ul id="alert-list" aria-live="polite"></ul>
-    <details class="thresholds">
-      <summary>Thresholds</summary>
-      <form id="threshold-form">
-        <label>Stuck after <input type="number" name="stuckMinutes" min="1" max="600" step="1"> min</label>
-        <label>Rejections ≥ <input type="number" name="rejectRepeat" min="1" max="20" step="1"></label>
-        <label>Cache hit floor <input type="number" name="cacheHitFloor" min="0" max="100" step="1"> %</label>
-        <button type="button" id="threshold-reset">Use config.json</button>
-      </form>
-    </details>
-  </section>
-
-  <main>
-    <section class="panel desk" aria-labelledby="desk-title">
-      <h2 id="desk-title">Desk <span id="desk-when" class="when"></span></h2>
-      <p id="desk-state" class="muted" role="status"></p>
-      <div id="desk-body" hidden>
-        <h3 id="desk-todo-h" class="sub-h">To do <span id="desk-todo-n" class="when"></span></h3>
-        <ul id="desk-todo" class="desk-list" aria-labelledby="desk-todo-h"></ul>
-        <h3 id="desk-decisions-h" class="sub-h">Decisions <span id="desk-decisions-n" class="when"></span></h3>
-        <ul id="desk-decisions" class="desk-list" aria-labelledby="desk-decisions-h"></ul>
-        <p id="desk-foot" class="muted"></p>
-      </div>
+  <main id="screen">
+    <section class="health" aria-labelledby="health-title">
+      <h2 id="health-title" class="sr-only">Health</h2>
+      <ul id="health" class="health-list"></ul>
     </section>
 
-    <section class="panel office" aria-labelledby="office-title">
-      <h2 id="office-title">Office <span id="office-count" class="when"></span></h2>
-      <p id="office-empty" class="muted">No runs yet.</p>
-      <div id="office-live-box" hidden>
-        <h3 id="office-live-h" class="sub-h">Running <span id="office-live-n" class="when"></span></h3>
-        <ul id="office-live" class="office-list" aria-labelledby="office-live-h"></ul>
-      </div>
-      <div id="office-idle-box" hidden>
-        <h3 id="office-idle-h" class="sub-h">Idle <span id="office-idle-n" class="when"></span></h3>
-        <ul id="office-idle" class="office-list" aria-labelledby="office-idle-h"></ul>
-      </div>
-      <details id="office-ended-box" hidden>
-        <summary id="office-ended-h" class="sub-h">Ended <span id="office-ended-n" class="when"></span></summary>
-        <ul id="office-ended" class="office-list" aria-labelledby="office-ended-h"></ul>
-        <p id="office-ended-more" class="muted" hidden></p>
+    <section class="panel needs" aria-labelledby="needs-title">
+      <h2 id="needs-title">Needs you <span id="needs-n" class="when"></span></h2>
+      <p id="needs-note" class="desk-quiet" role="status"></p>
+      <ul id="needs-list" class="desk-list" aria-labelledby="needs-title"></ul>
+    </section>
+
+    <section class="panel moving" aria-labelledby="moving-title">
+      <h2 id="moving-title">Moving <span id="moving-n" class="when"></span></h2>
+      <p id="moving-note" class="muted">Nothing moving.</p>
+      <div id="moving-groups"></div>
+    </section>
+
+    <section class="panel done" aria-labelledby="done-title">
+      <h2 id="done-title">Done <span id="done-n" class="when"></span></h2>
+      <p id="done-note" class="muted">Nothing done yet.</p>
+      <ul id="done-list" class="done-list" aria-labelledby="done-title"></ul>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span id="foot-tokens"></span>
+    <span id="foot-cache"></span>
+  </footer>
+
+  <aside id="drawer" class="drawer" aria-labelledby="drawer-title" hidden>
+    <div class="drawer-head">
+      <h2 id="drawer-title" tabindex="-1">Details</h2>
+      <button type="button" id="drawer-close">Close (Esc)</button>
+    </div>
+    <div class="drawer-bar">
+      <label class="field">
+        <span class="field-label">Run</span>
+        <select id="run-select"><option value="">no runs yet</option></select>
+      </label>
+      <label class="check"><input type="checkbox" id="follow" checked> follow new runs</label>
+      <span id="run-status" class="chip" role="status"></span>
+      <span id="run-stats" class="stats"></span>
+    </div>
+  <section class="alerts" aria-label="Alerts">
+      <ul id="alert-list" aria-live="polite"></ul>
+      <details class="thresholds">
+        <summary>Thresholds</summary>
+        <form id="threshold-form">
+          <label>Stuck after <input type="number" name="stuckMinutes" min="1" max="600" step="1"> min</label>
+          <label>Rejections ≥ <input type="number" name="rejectRepeat" min="1" max="20" step="1"></label>
+          <label>Cache hit floor <input type="number" name="cacheHitFloor" min="0" max="100" step="1"> %</label>
+          <button type="button" id="threshold-reset">Use config.json</button>
+        </form>
       </details>
     </section>
 
-    <section class="panel" aria-labelledby="graph-title">
-      <h2 id="graph-title">Pipeline <span id="graph-when" class="when"></span></h2>
-      <div id="units-box" hidden>
-        <h3 id="units-title" class="sub-h">Units <span id="units-count" class="when"></span></h3>
-        <ul id="unit-rows" class="unit-rows" aria-labelledby="units-title"></ul>
-        <h3 id="main-title" class="sub-h">Run pipeline</h3>
-      </div>
-      <svg id="graph" role="group" aria-label="Pipeline graph: one node per agent, in stage order"></svg>
-      <ul class="legend" aria-label="Node states">
-        <li><span class="sw sw-idle"></span>· idle</li>
-        <li><span class="sw sw-working"></span>▶ working</li>
-        <li><span class="sw sw-blocked"></span>⏸ blocked</li>
-        <li><span class="sw sw-rejected"></span>✗ rejected</li>
-        <li><span class="sw sw-error"></span>! error</li>
-        <li><span class="sw sw-done"></span>✓ done</li>
-      </ul>
-    </section>
 
-    <section class="panel" aria-labelledby="timeline-title">
-      <h2 id="timeline-title">Timeline</h2>
-      <svg id="timeline" role="group" aria-label="Timeline: one lane per agent. Click a mark to inspect its event."></svg>
-      <ul class="legend" aria-label="Timeline marks">
-        <li><span class="sw sw-span-active"></span>running</li>
-        <li><span class="sw sw-span-waiting"></span>waiting</li>
-        <li><span class="mk mk-pass">●</span>pass</li>
-        <li><span class="mk mk-reject">◆</span>reject</li>
-        <li><span class="mk mk-unknown">○</span>verdict unread</li>
-        <li><span class="mk mk-error">▲</span>error</li>
-        <li><span class="mk mk-tool">|</span>tool call</li>
-        <li><span class="mk mk-handoff">↔</span>handoff</li>
-      </ul>
-      <div class="replay">
-        <button type="button" id="play" aria-pressed="false">▶ Play</button>
-        <label class="field">
-          <span class="field-label">Speed</span>
-          <select id="speed">
-            <option value="1000">1 event/s</option>
-            <option value="250" selected>4 events/s</option>
-            <option value="50">20 events/s</option>
-          </select>
-        </label>
-        <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Replay position (event number)">
-        <span id="scrub-label" class="when"></span>
-        <button type="button" id="live">● Live</button>
-      </div>
-    </section>
+    <div class="drawer-body">
+      <section class="panel office" aria-labelledby="office-title">
+        <h2 id="office-title">Office <span id="office-count" class="when"></span></h2>
+        <p id="office-empty" class="muted">No runs yet.</p>
+        <div id="office-live-box" hidden>
+          <h3 id="office-live-h" class="sub-h">Running <span id="office-live-n" class="when"></span></h3>
+          <ul id="office-live" class="office-list" aria-labelledby="office-live-h"></ul>
+        </div>
+        <div id="office-idle-box" hidden>
+          <h3 id="office-idle-h" class="sub-h">Idle <span id="office-idle-n" class="when"></span></h3>
+          <ul id="office-idle" class="office-list" aria-labelledby="office-idle-h"></ul>
+        </div>
+        <details id="office-ended-box" hidden>
+          <summary id="office-ended-h" class="sub-h">Ended <span id="office-ended-n" class="when"></span></summary>
+          <ul id="office-ended" class="office-list" aria-labelledby="office-ended-h"></ul>
+          <p id="office-ended-more" class="muted" hidden></p>
+        </details>
+      </section>
 
-    <div class="split">
-      <section class="panel" aria-labelledby="events-title">
-        <h2 id="events-title">Events <span id="event-count" class="when"></span></h2>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">time</th><th scope="col">agent</th><th scope="col">type</th><th scope="col">summary</th></tr></thead>
-            <tbody id="event-rows"></tbody>
-          </table>
+      <section class="panel" aria-labelledby="graph-title">
+        <h2 id="graph-title">Pipeline <span id="graph-when" class="when"></span></h2>
+        <div id="units-box" hidden>
+          <h3 id="units-title" class="sub-h">Units <span id="units-count" class="when"></span></h3>
+          <ul id="unit-rows" class="unit-rows" aria-labelledby="units-title"></ul>
+          <h3 id="main-title" class="sub-h">Run pipeline</h3>
+        </div>
+        <svg id="graph" role="group" aria-label="Pipeline graph: one node per agent, in stage order"></svg>
+        <ul class="legend" aria-label="Node states">
+          <li><span class="sw sw-idle"></span>· idle</li>
+          <li><span class="sw sw-working"></span>▶ working</li>
+          <li><span class="sw sw-blocked"></span>⏸ blocked</li>
+          <li><span class="sw sw-rejected"></span>✗ rejected</li>
+          <li><span class="sw sw-error"></span>! error</li>
+          <li><span class="sw sw-done"></span>✓ done</li>
+        </ul>
+      </section>
+
+      <section class="panel" aria-labelledby="timeline-title">
+        <h2 id="timeline-title">Timeline</h2>
+        <svg id="timeline" role="group" aria-label="Timeline: one lane per agent. Click a mark to inspect its event."></svg>
+        <ul class="legend" aria-label="Timeline marks">
+          <li><span class="sw sw-span-active"></span>running</li>
+          <li><span class="sw sw-span-waiting"></span>waiting</li>
+          <li><span class="mk mk-pass">●</span>pass</li>
+          <li><span class="mk mk-reject">◆</span>reject</li>
+          <li><span class="mk mk-unknown">○</span>verdict unread</li>
+          <li><span class="mk mk-error">▲</span>error</li>
+          <li><span class="mk mk-tool">|</span>tool call</li>
+          <li><span class="mk mk-handoff">↔</span>handoff</li>
+        </ul>
+        <div class="replay">
+          <button type="button" id="play" aria-pressed="false">▶ Play</button>
+          <label class="field">
+            <span class="field-label">Speed</span>
+            <select id="speed">
+              <option value="1000">1 event/s</option>
+              <option value="250" selected>4 events/s</option>
+              <option value="50">20 events/s</option>
+            </select>
+          </label>
+          <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Replay position (event number)">
+          <span id="scrub-label" class="when"></span>
+          <button type="button" id="live">● Live</button>
         </div>
       </section>
-      <section class="panel" aria-labelledby="detail-title">
-        <h2 id="detail-title">Detail</h2>
-        <div id="detail"><p class="muted">Click a node, a timeline mark, an alert or an event row.</p></div>
-      </section>
+
+      <div class="split">
+        <section class="panel" aria-labelledby="events-title">
+          <h2 id="events-title">Events <span id="event-count" class="when"></span></h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">time</th><th scope="col">agent</th><th scope="col">type</th><th scope="col">summary</th></tr></thead>
+              <tbody id="event-rows"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="panel" aria-labelledby="detail-title">
+          <h2 id="detail-title">Detail</h2>
+          <div id="detail"><p class="muted">Click a node, a timeline mark, an alert or an event row.</p></div>
+        </section>
+      </div>
     </div>
-  </main>
+  </aside>
 </body>
 </html>

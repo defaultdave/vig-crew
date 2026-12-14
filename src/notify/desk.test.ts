@@ -115,6 +115,18 @@ test('the model carries each item with its kind, repo, number, title and url, an
   assert.equal(itemText({ ...model.done[0]!, number: null, title: '' }), `${REPO}#?`);
 });
 
+test('a to-do item says when it began to wait, for a screen that orders by age; a done item does not', () => {
+  const review = { id: 'R_1', author: 'reviewer-a', bot: false, state: 'CHANGES_REQUESTED', at: '2026-01-03T10:00:00Z', url: 'https://example.test/r/1' };
+  const rows: [string, Partial<PrSnapshot>, string, string][] = [
+    ['failed checks: the PR last changed', { ci: { state: 'failure', failing: ['check'] }, updatedAt: '2026-01-04T08:00:00Z' }, 'ci_failed', '2026-01-04T08:00:00Z'],
+    ['changes requested: the review', { decision: 'changes_requested', reviews: [review], updatedAt: '2026-01-04T08:00:00Z' }, 'changes_requested', review.at],
+    ['a comment: the first one not yet answered', { comments: [said('reviewer-a', '2026-01-02T09:00:00Z'), said('reviewer-b', '2026-01-03T09:00:00Z')] }, 'review_comment', '2026-01-02T09:00:00Z'],
+    ['a stall: when it began', { requests: [{ id: 'RR_1', reviewer: 'reviewer-a', kind: 'user' }], stalledAt: '2026-01-05T09:00:00Z', updatedAt: '2026-01-05T09:00:00Z' }, 'stalled', '2026-01-05T09:00:00Z'],
+  ];
+  for (const [name, over, kind, want] of rows) assert.equal(buildDesk(inputOf({ snapshots: [snapshot(over)] })).todo.find((i) => i.kind === kind)?.waitingSince, want, name);
+  assert.equal(buildDesk(inputOf({ events: [event('merged', { id: 'm', at: iso(6, 8) })] })).done[0]?.waitingSince, null);
+});
+
 test('the detail facts reach the model: what did not run, missed windows, the last polls', () => {
   const poll = { firstRead: {}, away: {}, agents: {}, outages: { '*': { reason: 'signed_out' as const, since: iso(6, 8) } } };
   const ran: RunRecord = { lane: 'poll', at: iso(6, 7), ms: 1, result: 'ok', repos: [], events: 0, dropped: 0 };

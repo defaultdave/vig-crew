@@ -5,7 +5,7 @@
 // only ever sets an href that `safeHref` returned.
 
 /**
- * @typedef {{ kind: string, label: string, repo: string, number: number | null, title: string, url: string | null, at: string | null, since: string | null, by: string[], botsOnly: boolean }} DeskItem
+ * @typedef {{ kind: string, label: string, repo: string, number: number | null, title: string, url: string | null, at: string | null, waitingSince: string | null, since: string | null, by: string[], botsOnly: boolean }} DeskItem
  * @typedef {{ drawnAt: string, doneSince: string, done: DeskItem[], todo: DeskItem[], decisions: DeskItem[], didNotRun: { what: string, message: string, since: string }[], schedule: { at: string, message: string }[], lastGoodPoll: string | null, lastPoll: { at: string, ok: boolean, reason: string | null } | null }} Desk
  * @typedef {{ available: true, desk: Desk } | { available: false, reason: 'missing' | 'malformed' }} DeskState
  * @typedef {{ text: string, label: string, href: string | null, detail: string }} DeskRow
