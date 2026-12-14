@@ -13,7 +13,7 @@ It is company agnostic: a settings file (`~/.config/vig-crew/settings.json`, see
 
 The local monitor (a read-only dashboard of runs and agents, fed by a hook) is in `tools/monitor`; see its README. It shows the desk too: notify writes `desk.json` beside `desk.md`, and the monitor's desk panel draws it.
 
-Status: early. See `docs/plan.md` for where it stands and `docs/rfc.md` for the design.
+Status: the watch-and-alert part (poll, notify, the desk, Mac notifications, chat when away, the baseline and the schedule) is built and running, with its gate under way. The monitor, CI, the App route for agents and the box are built. The lanes that prove, review and fix (steps 3 to 11) are not built yet. A second machine can run the read-only slice today: `docs/second-machine.md`. See the "Now" line in `docs/plan.md` for details and `docs/rfc.md` for the design.
 
 ## Develop
 
