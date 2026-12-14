@@ -39,7 +39,7 @@ Back up `settings.json` first. Removing the 10 groups turns capture off (see **T
 - **Alert strip**: what needs a look now. Red-bordered is critical, yellow-bordered is a warning; click one to open its event. The rules run once per unit (see [Units](#units)), so two seniors in two units are judged apart, and an alert inside a unit starts with its ticket or label (`#41: senior no activity for 12m`). Rules:
   - *stuck*: an agent working with no event of its own for `stuckMinutes`, or blocked (waiting on you) that long. Stuck and waiting stop for an ended run, whether it ended for real or by going quiet. The orchestrator is not flagged while its agents or any unit work, and a unit's own agent is not flagged while the agents it started work.
   - *repeated rejections*: an agent rejected `rejectRepeat` or more times in the run.
-  - *cache hit dropping*: an agent's latest cache hit rate is under `cacheHitFloor` (ignored under 20k input tokens, where a first call has nothing cached yet). The previous rate is shown beside it.
+  - *cache hit dropping*: an agent's latest cache hit rate is under `cacheHitFloor`, judged per agent instance (agents sharing a type name such as `workflow-subagent` are told apart by id, and the text adds the unit label or a short id). A subagent reports one whole-run rate when it ends, which alerts with no previous rate; the orchestrator reports each turn and needs two turns, since its first writes the prompt to cache. Calls under 20k input tokens are ignored. The same agent's previous rate is shown beside it.
   - *failed turn*: an agent's turn ended in StopFailure.
 
   Defaults come from `config.json`; *Thresholds* overrides them in this browser (saved in localStorage) and *Use config.json* goes back.
