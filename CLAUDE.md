@@ -10,7 +10,7 @@ One home for a whole ecosystem of agent work: the crew of agents, skills, workfl
 
 ## Where it stands
 
-Built: watch and alert (step 2, gate running), the monitor, CI, the App route, the box, crew tests layers 1, 2 and 4, and the read-only slice for a second machine (`docs/second-machine.md`; a Claude session on that machine follows `docs/work-machine-install.md`). Not built: the lanes, steps 3 to 11. The plan's "Now" line is the source; update both together.
+Built: watch and alert (step 2, gate running), the monitor (with a Settings panel), CI, the App route, the box, crew tests layers 1, 2 and 4, and the read-only slice for a second machine (`docs/second-machine.md`; a Claude session on that machine follows `docs/work-machine-install.md`). Moved in: three reviewer agents in `crew/agents` (first slice of step 11). Not built: the lanes, steps 3 to 10. The plan's "Next session" list says what to pick up. The plan's "Now" line is the source; update both together.
 
 ## Rules
 
