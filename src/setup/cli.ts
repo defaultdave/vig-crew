@@ -8,7 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { defaultPath } from '../settings.ts';
-import { installJob, isInstalled, jobFor } from '../schedule/install.ts';
+import { ForeignJobError, installJob, isInstalled, jobFor } from '../schedule/install.ts';
 import { getIn, startingDraft } from './questions.ts';
 import type { Draft } from './questions.ts';
 import { runSetup } from './setup.ts';
@@ -70,7 +70,13 @@ try {
       },
       say: (line) => console.log(line),
       writeSettings: (text) => writeSettings(path, text),
-      install: (settings) => installJob(jobFor(settings, path, namedState)),
+      install: (settings) => {
+        try {
+          return installJob(jobFor(settings, path, namedState));
+        } catch (e) {
+          throw e instanceof ForeignJobError ? e.reworded(values.settings ?? null) : e;
+        }
+      },
       installed: isInstalled(),
       namedState: namedState === undefined ? null : resolve(namedState),
     },

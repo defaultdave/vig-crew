@@ -206,7 +206,7 @@ export const QUESTIONS: Question[] = [
   {
     path: ['alerts', 'chat'],
     prompt: 'Keychain item holding a Slack webhook for chat',
-    help: 'none for no chat. The README says how to add the item.',
+    help: 'none for no chat. docs/second-machine.md, step 9, says how to add the item.',
     current: (d) => {
       const chat = getIn(d, ['alerts', 'chat']);
       return isRecord(chat) && typeof chat.keychainItem === 'string' ? chat.keychainItem : 'none';

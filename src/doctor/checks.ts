@@ -36,6 +36,8 @@ export type Probe = {
   exists: (path: string) => boolean;
   /** The launchd job's property list, or `null` when it is not installed. */
   jobPlist: string | null;
+  /** Whether launchd has the job loaded: `null` when that could not be asked (not macOS, or `launchctl` failed to run). */
+  jobLoaded: boolean | null;
   /** The home folder, for the macOS folders a background job may not read. */
   home: string;
   /** Where `src/schedule/cli.ts` is in this checkout: what a job installed from here would run. */
@@ -220,7 +222,7 @@ export function folderChecks(p: Pick<Probe, 'platform' | 'home' | 'repoRoot'>, s
 }
 
 /** The schedule on a Mac: whether it is installed, and whether the job's node, script and settings will work under launchd. */
-export function scheduleCheck(p: Pick<Probe, 'platform' | 'jobPlist' | 'exists' | 'home' | 'tickScript' | 'settingsPath'>): Line {
+export function scheduleCheck(p: Pick<Probe, 'platform' | 'jobPlist' | 'jobLoaded' | 'exists' | 'home' | 'tickScript' | 'settingsPath'>): Line {
   if (p.platform !== 'darwin') return line('info', `schedule: launchd is macOS only; this is ${p.platform}`);
   if (p.jobPlist === null) return line('info', 'schedule is not installed', 'when the desk matches GitHub, run npm run schedule -- install');
   const reinstall = 'reinstall from this checkout: npm run schedule -- install';
@@ -238,7 +240,17 @@ export function scheduleCheck(p: Pick<Probe, 'platform' | 'jobPlist' | 'exists' 
   if (!p.exists(settings)) return line('fail', `schedule is installed but its settings file ${settings} is gone`, reinstall);
   if (resolve(settings) !== resolve(p.settingsPath)) return line('warn', `schedule polls with settings at ${settings}, not the ${p.settingsPath} doctor checked`, 'run npm run doctor -- --settings with that file, or reinstall with the settings you mean');
   if (resolve(script) !== resolve(p.tickScript)) return line('warn', `schedule runs ${script}, not this checkout's ${p.tickScript}`, reinstall);
+  if (p.jobLoaded === false) return line('warn', `schedule file is in place, running ${node} on ${script}, but launchd has not loaded it, so no tick runs`, 'load it: npm run schedule -- install');
   return line('ok', `schedule is installed, running ${node} on ${script}`);
+}
+
+/**
+ * Whether `launchctl print <job>` found the job: exit 0 is loaded, exit 113 is "could not find service",
+ * and anything else (the program missing, a timeout) is unknown.
+ */
+export function jobLoadedFrom(out: Out): boolean | null {
+  if (out.errorCode !== undefined) return null;
+  return out.status === 0 ? true : out.status === 113 ? false : null;
 }
 
 /** Chat: a fact only. */

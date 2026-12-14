@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { defaultPath, loadSettings } from '../settings.ts';
-import { installJob, jobFor, uninstallJob } from './install.ts';
+import { ForeignJobError, currentLabel, installJob, jobFor, uninstallJob } from './install.ts';
 import { plist } from './launchd.ts';
 import { HANDED_LOCK } from './lock.ts';
 import { runTick } from './tick.ts';
@@ -34,13 +34,22 @@ const runStep =
   };
 
 async function main(): Promise<void> {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { settings: { type: 'string' }, state: { type: 'string' } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { settings: { type: 'string' }, state: { type: 'string' }, force: { type: 'boolean' } } });
   const settingsPath = resolve(values.settings ?? defaultPath());
+  const command = positionals[0] ?? 'tick';
+  // Undo must work after the settings file is gone, and it only needs the file's path to know whose job it is.
+  if (command === 'uninstall') {
+    try {
+      console.log(uninstallJob(currentLabel(), settingsPath, values.force === true));
+    } catch (e) {
+      throw e instanceof ForeignJobError ? e.reworded(values.settings ?? null) : e;
+    }
+    return;
+  }
   const settings = loadSettings(settingsPath);
   // A folder named here, not in settings, goes into the job too, so the job writes where this run does.
   const namedState = values.state ?? process.env.VIG_CREW_STATE;
   const stateDir = namedState ?? settings.state.dir;
-  const command = positionals[0] ?? 'tick';
 
   if (command === 'tick') {
     const r = await runTick({ settings, stateDir, now: () => new Date(), run: runStep(settingsPath, stateDir) });
@@ -55,9 +64,11 @@ async function main(): Promise<void> {
   if (command === 'print') {
     process.stdout.write(plist(job));
   } else if (command === 'install') {
-    console.log(installJob(job));
-  } else if (command === 'uninstall') {
-    console.log(uninstallJob());
+    try {
+      console.log(installJob(job, values.force === true));
+    } catch (e) {
+      throw e instanceof ForeignJobError ? e.reworded(values.settings ?? null) : e;
+    }
   } else {
     throw new Error(`unknown command "${command}": use tick, print, install or uninstall`);
   }
