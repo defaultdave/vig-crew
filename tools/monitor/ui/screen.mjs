@@ -107,22 +107,29 @@ function badgesOf(r, rejects, now, th) {
 }
 
 /**
- * What a run asks of the owner, or null. A permission prompt and a failed turn count at once; a turn that
- * ended counts once it has waited WAIT_MINUTES (until then the run is "at prompt" under Moving).
+ * What a run asks of the owner, or null, read from the agents that wait (`run.asks`, with their own
+ * since times) and not from the run's last event, which a sibling agent's next event replaces. A permission
+ * prompt and a failed turn count at once; a turn that ended counts once it has waited WAIT_MINUTES (until
+ * then the run is "at prompt" under Moving). A run that went quiet still asks: nobody answered it.
+ * Only a run that really ended asks nothing. Among several asks, a prompt or failure beats a turn end,
+ * and the oldest comes first.
  * @param {RunSummary} run
- * @param {RunStatus} status the run's status now
  * @param {number} now
  * @returns {RunNeed | null}
  */
-export function runNeed(run, status, now) {
-  if (status === 'ended') return null;
-  const e = run.last_event;
-  const blocked = has(run.agents, 'blocked');
-  if (blocked && e?.type === 'waiting' && PERMISSION.test(e.text)) return { kind: 'permission', since: e.ts, detail: e.text };
-  if (has(run.agents, 'error')) return { kind: 'failed', since: (e?.type === 'error' ? e.ts : run.last_ts) ?? '', detail: 'a turn failed' };
-  const t = ms(e?.ts);
-  if (blocked && e?.type === 'waiting' && t !== null && now - t >= WAIT_MINUTES * MIN) return { kind: 'turn_wait', since: e?.ts ?? '', detail: 'turn ended, waiting on you' };
-  return null;
+export function runNeed(run, now) {
+  if (run.ended) return null;
+  /** @type {RunNeed[]} */
+  const found = [];
+  for (const a of run.asks ?? []) {
+    const since = ms(a.since);
+    if (a.kind === 'error') found.push({ kind: 'failed', since: a.since, detail: 'a turn failed' });
+    else if (PERMISSION.test(a.text)) found.push({ kind: 'permission', since: a.since, detail: a.text });
+    else if (since !== null && now - since >= WAIT_MINUTES * MIN) found.push({ kind: 'turn_wait', since: a.since, detail: 'turn ended, waiting on you' });
+  }
+  const rank = (/** @type {RunNeed} */ n) => (n.kind === 'turn_wait' ? 1 : 0);
+  found.sort((x, y) => rank(x) - rank(y) || (ms(x.since) ?? Infinity) - (ms(y.since) ?? Infinity));
+  return found[0] ?? null;
 }
 
 const NEED_LABEL = { permission: 'Permission prompt', failed: 'Failed turn', turn_wait: 'Turn ended' };
@@ -145,16 +152,14 @@ export function runSig(r, status) {
 /**
  * @param {DeskState | null} state
  * @param {RunSummary[]} runs
- * @param {StatusMap} at status of each run now
  * @param {number} now
  * @returns {{ rows: NeedRow[], note: string }}
  */
-function needsOf(state, runs, at, now) {
+function needsOf(state, runs, now) {
   /** @type {NeedRow[]} */
   const rows = [];
   for (const r of runs) {
-    const s = at.get(r.run_id);
-    const need = s ? runNeed(r, s.status, now) : null;
+    const need = runNeed(r, now);
     if (!need) continue;
     const since = ms(need.since);
     rows.push({
@@ -207,7 +212,7 @@ function movingRow(r, status, quiet, now, th, seen) {
   const e = r.last_event;
   const since = ms(e?.ts ?? r.last_ts);
   // A turn that ended (and has not waited WAIT_MINUTES, or it would be under Needs you) is a run at its prompt.
-  const atPrompt = has(r.agents, 'blocked') && e?.type === 'waiting';
+  const atPrompt = (r.asks ?? []).some((a) => a.kind === 'blocked');
   const sig = runSig(r, status);
   const live = r.units.filter((u) => u.status !== 'ended');
   return {
@@ -290,6 +295,22 @@ export function healthItems(state, quietRuns, conn, now) {
 }
 
 /**
+ * What a live region says about the health strip. The strip is drawn again every minute (its ages move),
+ * so the signature leaves ages out: it changes when an item's level changes or the connection's words
+ * change, and only then should the page announce `text`: the connection, plus every item that is not ok.
+ * @param {HealthItem[]} items
+ * @returns {{ sig: string, text: string }}
+ */
+export function healthAnnouncement(items) {
+  const sig = items.map((h) => `${h.label}:${h.level}${h.label === 'Connection' ? `:${h.text}` : ''}`).join('|');
+  const text = items
+    .filter((h) => h.level !== 'ok' || h.label === 'Connection')
+    .map((h) => `${h.label}: ${h.text}`)
+    .join('. ');
+  return { sig, text };
+}
+
+/**
  * Tokens today from the runs the monitor captured, and whether any run's cache hit fell below the floor.
  * @param {RunSummary[]} runs
  * @param {number} dayStart ms, local midnight
@@ -334,7 +355,7 @@ export function buildScreen({ desk, runs, now, lim, th, conn, seen }) {
   /** @type {StatusMap} */
   const at = new Map(runs.map((r) => [r.run_id, statusAt(r, now, lim)]));
   const sinceMs = desk?.available ? (ms(desk.desk.doneSince) ?? dayStart) : dayStart;
-  const needs = needsOf(desk, runs, at, now);
+  const needs = needsOf(desk, runs, now);
   const asking = new Set(needs.rows.flatMap((n) => (n.runId ? [n.runId] : [])));
 
   /** @type {Map<string, MovingRow[]>} */
@@ -357,7 +378,8 @@ export function buildScreen({ desk, runs, now, lim, th, conn, seen }) {
     .map(([project, rows]) => ({ project, rows: rows.sort((a, b) => a.id.localeCompare(b.id)) }));
 
   const done = doneOf(desk, runs, at, sinceMs);
-  const quietRuns = runs.filter((r) => at.get(r.run_id)?.quiet && (ms(r.last_ts) ?? 0) >= sinceMs).length;
+  // A quiet run that still waits on the owner is listed under Needs you, so it is not also counted as gone quiet.
+  const quietRuns = runs.filter((r) => at.get(r.run_id)?.quiet && !asking.has(r.run_id) && (ms(r.last_ts) ?? 0) >= sinceMs).length;
   return {
     health: healthItems(desk, quietRuns, conn, now),
     needs: needs.rows,

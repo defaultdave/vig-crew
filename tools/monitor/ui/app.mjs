@@ -15,7 +15,7 @@ import { computeRunAlerts } from './alerts.mjs';
 import { QUIET_ICON, STATUS_ICON, fmtClock, fmtDuration, fmtPct, fmtTokens, nodeSubline, statusText } from './format.mjs';
 import { cardModel, followTarget, groupRuns, initialRun, limits, statusAt } from './office.mjs';
 import { unitRows } from './units.mjs';
-import { buildScreen, parseSeen } from './screen.mjs';
+import { buildScreen, healthAnnouncement, parseSeen } from './screen.mjs';
 import { agentNames, edgeEnds, eventText, needsName } from './names.mjs';
 
 /**
@@ -29,6 +29,8 @@ import { agentNames, edgeEnds, eventText, needsName } from './names.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const THRESHOLD_KEY = 'vig-crew-monitor.thresholds';
+/** The page behind the drawer: skip link, header, desk and footer. */
+const PAGE_REGIONS = 'body > .skip, body > header, body > main, body > footer';
 const SEEN_KEY = 'vig-crew-monitor.lastLook';
 const TL = { width: 1200, labelW: 168, right: 16, top: 28, laneH: 32, headH: 22 };
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)');
@@ -62,6 +64,8 @@ const app = {
   /** @type {Record<string, string> | null} where each run stood when the owner last looked; null: never */
   seen: null,
   screenSig: '',
+  /** @type {string | null} what the health live region last announced a change of; null before the first draw */
+  healthSig: null,
   /** @type {import('./screen.mjs').Screen | null} */
   screen: null,
   graphKey: '',
@@ -319,6 +323,12 @@ function renderScreen() {
   const main = $('screen');
   const focused = main.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement).dataset.focus : undefined;
 
+  // Tell assistive tech when health changes (the connection above all), not on every redraw; the first draw is silent.
+  const said = healthAnnouncement(m.health);
+  if (said.sig !== app.healthSig) {
+    if (app.healthSig !== null) $('health-live').textContent = said.text;
+    app.healthSig = said.sig;
+  }
   $('health').replaceChildren(
     ...m.health.map((h) => {
       const li = html('li', { class: `health-item ${h.level}` });
@@ -426,6 +436,9 @@ function openRun(runId) {
 function setDrawer(open) {
   $('drawer').hidden = !open;
   $('drawer-toggle').setAttribute('aria-expanded', String(open));
+  // The drawer is a modal over the page: what it covers cannot take focus (WCAG 2.4.11). Closing it makes
+  // the header reachable again first, so focus can return to the toggle.
+  for (const el of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(PAGE_REGIONS))) el.inert = open;
   if (open) {
     $('drawer-title').focus();
     render();
@@ -1038,8 +1051,9 @@ function wire() {
   app.seen = parseSeen(localStorage.getItem(SEEN_KEY));
   $('drawer-toggle').addEventListener('click', () => setDrawer(Boolean($('drawer').hidden)));
   $('drawer-close').addEventListener('click', () => setDrawer(false));
-  $('drawer').addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') setDrawer(false);
+  // Escape closes the drawer from anywhere, not only while focus is inside it.
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('drawer').hidden) setDrawer(false);
   });
   $('mark-seen').addEventListener('click', markSeen);
   // Leaving the tab is a look: what changed while away shows when the owner comes back.

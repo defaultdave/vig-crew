@@ -21,6 +21,7 @@
     <section class="health" aria-labelledby="health-title">
       <h2 id="health-title" class="sr-only">Health</h2>
       <ul id="health" class="health-list"></ul>
+      <p id="health-live" class="sr-only" role="status"></p>
     </section>
 
     <section class="panel needs" aria-labelledby="needs-title">
@@ -47,7 +48,7 @@
     <span id="foot-cache"></span>
   </footer>
 
-  <aside id="drawer" class="drawer" aria-labelledby="drawer-title" hidden>
+  <div id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden>
     <div class="drawer-head">
       <h2 id="drawer-title" tabindex="-1">Details</h2>
       <button type="button" id="drawer-close">Close (Esc)</button>
@@ -157,6 +158,6 @@
         </section>
       </div>
     </div>
-  </aside>
+  </div>
 </body>
 </html>

@@ -88,6 +88,7 @@
  * @property {number} errors
  * @property {Tokens} tokens
  * @property {string | null} last_event_id
+ * @property {string} note          what the agent last waited for (the waiting event's summary), '' when it never did
  *
  * @typedef {object} RunState
  * @property {string} run_id
@@ -127,6 +128,13 @@
  * @property {boolean} quiet        ended by going quiet (no real run_end); `ended` stays null
  * @property {UnitSummary[]} units   one per unit, in the order they were declared
  * @property {LastEvent | null} last_event
+ * @property {Ask[]} asks            agents that wait on the owner or whose failed turn is still the last word, oldest first
+ *
+ * @typedef {object} Ask
+ * @property {string} agent
+ * @property {'blocked' | 'error'} kind   blocked: waiting (a permission prompt or a turn end); error: a failed turn
+ * @property {string} since          when the agent entered that state
+ * @property {string} text           the waiting event's summary ('' for a failure)
  *
  * @typedef {object} UnitSummary
  * @property {string} id
@@ -227,6 +235,7 @@ function emptyAgent(name, ev) {
     errors: 0,
     tokens: zeroTokens(),
     last_event_id: null,
+    note: '',
   };
 }
 
@@ -262,7 +271,7 @@ function agentDelta(a, ev) {
     case 'gate_unknown':
       return { outcome: 'unknown', verdict_ref: ev.verdict_ref ?? a.verdict_ref };
     case 'waiting':
-      return { state: 'blocked' };
+      return { state: 'blocked', note: cut(typeof ev.summary === 'string' ? ev.summary : '') };
     case 'error':
       // A failed tool call is counted; only a failed turn marks the agent.
       return ev.source === 'hook:StopFailure' ? { errors: a.errors + 1, state: 'error' } : { errors: a.errors + 1 };
@@ -290,6 +299,11 @@ const spendsTokens = (ev) => ev.type === 'agent_end' || (ev.type === 'cache_stat
 /** Longest `last_event.text`. */
 export const LAST_EVENT_CHARS = 80;
 
+/** @param {string} text */
+function cut(text) {
+  return text.length > LAST_EVENT_CHARS ? `${text.slice(0, LAST_EVENT_CHARS - 1)}…` : text;
+}
+
 /**
  * Whether an event says what a run is doing (tool calls and cache stats do not).
  * @param {string} type
@@ -308,9 +322,7 @@ export function isMeaningful(type) {
  */
 export function nextLastEvent(last, ev) {
   if (last && isMeaningful(last.type) && !isMeaningful(ev.type)) return last;
-  const summary = typeof ev.summary === 'string' ? ev.summary : '';
-  const text = summary.length > LAST_EVENT_CHARS ? `${summary.slice(0, LAST_EVENT_CHARS - 1)}…` : summary;
-  return { ts: ev.ts, type: ev.type, agent: ev.agent, text };
+  return { ts: ev.ts, type: ev.type, agent: ev.agent, text: cut(typeof ev.summary === 'string' ? ev.summary : '') };
 }
 
 /**
@@ -540,6 +552,21 @@ export function settleUnits(run, units, now, endMs = Infinity) {
 }
 
 /**
+ * What the run's agents wait on the owner for. Read from the raw state, not the one settled for quiet:
+ * going quiet does not answer a prompt. A failed turn counts only while the agent has said nothing since;
+ * any later event from it means the owner answered and work went on. A finished run asks nothing.
+ * @param {RunState} run  raw state
+ * @returns {Ask[]}
+ */
+export function asksOf(run) {
+  if (run.ended) return [];
+  return Object.values(run.agents)
+    .filter((a) => a.since && (a.state === 'blocked' || (a.state === 'error' && (!a.last_ts || Date.parse(a.last_ts) <= Date.parse(a.since)))))
+    .map((a) => ({ agent: a.name, kind: /** @type {'blocked' | 'error'} */ (a.state === 'error' ? 'error' : 'blocked'), since: /** @type {string} */ (a.since), text: a.state === 'blocked' ? a.note : '' }))
+    .sort((a, b) => Date.parse(a.since) - Date.parse(b.since) || a.agent.localeCompare(b.agent));
+}
+
+/**
  * The short form sent in run lists and with every live event.
  * @param {RunState} run  raw state
  * @param {number} now
@@ -569,5 +596,6 @@ export function summarize(run, now, idleMs, units = null, endMs = Infinity) {
     agents: Object.fromEntries(Object.values(r.agents).map((a) => [a.name, a.state])),
     units: units ? unitSummaries(r, settleUnits(run, units, now, endMs), now, idleMs) : [],
     last_event: r.last_event,
+    asks: asksOf(run),
   };
 }

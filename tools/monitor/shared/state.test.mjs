@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyEvent, commandOf, emptyRun, foldEvents, foldUnits, runStatus, settleQuiet, settleUnits, summarize } from './state.mjs';
+import { applyEvent, asksOf, commandOf, emptyRun, foldEvents, foldUnits, runStatus, settleQuiet, settleUnits, summarize } from './state.mjs';
 
 const RUN = 'review-pr-71db5ff7-20261127T162435';
 let n = 0;
@@ -150,4 +150,28 @@ test('last_event is the latest meaningful event, else the latest of any type, cu
   // A quiet end must not replace it with the synthetic run_end.
   const run = foldEvents([ev({ type: 'tool_call', summary: 'b' })], RUN);
   assert.equal(summarize(run, Date.parse(run.last_ts) + 5 * 3_600_000, 60_000, null, 3_600_000).last_event?.text, 'b');
+});
+
+test('asks: what waits on the owner, read from each agent and not from the last event', () => {
+  const sec = (s) => `2026-11-27T16:10:${String(s).padStart(2, '0')}.000Z`;
+  const wait = (agent, s, summary) => ev({ ts: sec(s), type: 'waiting', agent, summary });
+  const cases = [
+    ['a prompt, kept when a sibling then ends', [wait('a', 1, 'permission prompt: Bash'), ev({ ts: sec(5), type: 'agent_end', agent: 'b' })], [['a', 'blocked', sec(1), 'permission prompt: Bash']]],
+    ['a prompt answered by the agent working again', [wait('a', 1, 'permission prompt: Bash'), ev({ ts: sec(2), type: 'tool_call', agent: 'a' })], []],
+    ['a failed turn', [ev({ ts: sec(1), type: 'error', agent: 'a', source: 'hook:StopFailure' })], [['a', 'error', sec(1), '']]],
+    ['a failed turn then the same agent works on (the owner answered)', [ev({ ts: sec(1), type: 'error', agent: 'a', source: 'hook:StopFailure' }), ev({ ts: sec(9), type: 'tool_call', agent: 'a' })], []],
+    ['a failed tool call is not a failed turn', [ev({ ts: sec(1), type: 'error', agent: 'a', source: 'hook:PostToolUseFailure' })], []],
+    ['oldest first', [wait('b', 8, 'turn ended'), wait('a', 3, 'turn ended')], [['a', 'blocked', sec(3), 'turn ended'], ['b', 'blocked', sec(8), 'turn ended']]],
+    ['a run that ended asks nothing', [wait('a', 1, 'permission prompt'), ev({ ts: sec(2), type: 'run_end', agent: 'orchestrator' })], []],
+  ];
+  for (const [name, events, want] of cases) assert.deepEqual(asksOf(foldEvents(events, RUN)).map((a) => [a.agent, a.kind, a.since, a.text]), want, name);
+});
+
+test('asks survive the run going quiet: silence does not answer a prompt', () => {
+  const events = [at(0, { type: 'waiting', agent: 'a', summary: 'permission prompt: Bash' })];
+  const run = foldEvents(events, RUN);
+  const later = Date.parse(run.last_ts) + 5 * 3_600_000;
+  const s = summarize(run, later, 1_800_000, null, 4 * 3_600_000);
+  assert.equal(s.quiet, true);
+  assert.deepEqual(s.asks.map((a) => [a.agent, a.kind]), [['a', 'blocked']]);
 });
