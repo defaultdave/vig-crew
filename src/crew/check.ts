@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-export type Rule = 'front-matter' | 'tools' | 'model' | 'access' | 'read-only-writes' | 'disable-model-invocation' | 'link' | 'shell';
+export type Rule = 'front-matter' | 'tools' | 'model' | 'access' | 'read-only-writes' | 'disable-model-invocation' | 'publishes' | 'link' | 'shell';
 
 export interface Finding {
   /** Path of the piece, relative to the crew folder. */
@@ -29,7 +29,9 @@ export const ACCESS_VALUES = ['read', 'write'] as const;
 export const WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash'] as const;
 
 /**
- * What pushes, comments or spends. A piece whose text matches needs `disable-model-invocation: true`.
+ * What pushes, comments or spends. A skill whose text matches needs `disable-model-invocation: true`, a field Claude Code reads on skills.
+ * It is not an agent field and Claude Code ignores it there, so an agent whose text matches carries `publishes: reviewed` instead:
+ * a record that the owner read what it publishes, not a guard (nothing stops a model starting the agent).
  * Covers `git push`, `gh pr create|merge|comment`, `gh issue comment`, `gh release`, any `gh api`, the `agent-git` publish subcommands, and the ask wrapper.
  * Any `gh api` counts, whatever its flags or line breaks: telling a read from a write by regex missed continuation lines and a GET later on the line,
  * and a piece that calls the API is reviewed and marked anyway.
@@ -202,7 +204,9 @@ export function checkCrew(root: string, repoRoot: string = repoRootOf(root)): Re
     if (!fm) add('front-matter', 'no front matter');
     else if (kind === 'agent') checkAgentFields(file, fm.data, findings);
     const publishing = publishes(text);
-    if (publishing && fm?.data.get('disable-model-invocation') !== 'true') {
+    if (publishing && kind === 'agent' && fm?.data.get('publishes') !== 'reviewed') {
+      add('publishes', `text pushes, comments or spends (${publishing}) but front matter lacks publishes: reviewed (disable-model-invocation does nothing on an agent)`);
+    } else if (publishing && kind !== 'agent' && fm?.data.get('disable-model-invocation') !== 'true') {
       add('disable-model-invocation', `text pushes, comments or spends (${publishing}) but front matter lacks disable-model-invocation: true`);
     }
     for (const target of relativeLinks(text)) {

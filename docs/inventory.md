@@ -1,6 +1,6 @@
 # Inventory of the private repo
 
-Issue #19. Written 2026-12-13. Read only: nothing here has moved. The step 11 gate in `docs/plan.md` ("every RFC 4 row is moved, left in the overlay or retired, on record") is answered by this file, and each later move names the row it carries out.
+Issue #19. Written 2026-12-13. Read only: the file itself changes nothing in the private repo. Moves are marked in place; so far only A7 to A9 (2026-12-14). The step 11 gate in `docs/plan.md` ("every RFC 4 row is moved, left in the overlay or retired, on record") is answered by this file, and each later move names the row it carries out.
 
 The private repo is the one that holds the personal setup today: a global layer (agents, skills, rules, standards, a workflow, hooks, a ledger), the squad pipeline, a monitor, and a cloud kit. Relative paths below are inside it. Names, people and machine paths from it are left out on purpose, so a row says "the owner's name" and not the name.
 
@@ -9,6 +9,7 @@ The private repo is the one that holds the personal setup today: a global layer 
 | Mark | Meaning |
 |---|---|
 | **move** | Generic. Comes into this repo, one piece at a time, scrubbed first (RFC 4, decided 2026-12-11). The last column says what must be scrubbed or proven before it lands |
+| **moved** | A **move** row that has come in, scrubbed and passing `npm run crew-check`. The private copy stays until the owner swaps it (`crew/README.md`, "Installing the pieces") |
 | **overlay** | Personal or tied to one person's setup. Stays in the private repo, which becomes the overlay installed on top of this one |
 | **retire** | Replaced by a lane, a decision or a newer piece. Not moved; removed from the private repo once its replacement is in |
 | **?** | Could not be classified from the files alone. Each one is a question in "Questions for the owner" |
@@ -35,9 +36,9 @@ Every move runs the names check (#14). These are the kinds of finding this inven
 | A4 | `qa` | agent | Browser-based test of the frontend through Playwright | move | Core crew member | Browser runs have never been dependable (carry-over); prove with the step 3 spike first |
 | A5 | `tech-pm` | agent | Triages issues, refines requirements, plans work | move | Core crew member | None found |
 | A6 | `pr-manager` | agent | Stacked PR chains: order, stack blocks, mechanical rebases | move | Generic; uses `rebase-auditor` | Needs K6 (rebase-auditor) to move with it |
-| A7 | `spec-compliance` | agent | Per-criterion pass or fail on a diff (haiku) | move | Narrow checker | None found |
-| A8 | `a11y-audit` | agent | WCAG 2.2 AA audit of a frontend diff (haiku) | move | Narrow checker | None found |
-| A9 | `perf-check` | agent | Performance anti-pattern check on a React diff (haiku) | move | Narrow checker | None found |
+| A7 | `spec-compliance` | agent | Per-criterion pass or fail on a diff (haiku) | **moved** (2026-12-14, `crew/agents/spec-compliance.md`) | Narrow checker | None found |
+| A8 | `a11y-audit` | agent | WCAG 2.2 AA audit of a frontend diff (haiku) | **moved** (2026-12-14, `crew/agents/a11y-audit.md`) | Narrow checker | None found |
+| A9 | `perf-check` | agent | Performance anti-pattern check on a React diff (haiku) | **moved** (2026-12-14, `crew/agents/perf-check.md`) | Narrow checker | None found |
 | A10 | `architecture-audit` | agent | Layer, leak and swallowed-error check (haiku); reads the project's architecture file, else the default | move | Narrow checker | Moves with the default standard (S2) it falls back to |
 | A11 | `critical-thinker` | agent | Council: weak assumptions and unsupported claims | move | RFC 4 lists the Council in the crew | None found |
 | A12 | `know-it-all` | agent | Council: devil's advocate, edge cases | move | Same | None found |
