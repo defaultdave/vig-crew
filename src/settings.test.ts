@@ -112,3 +112,29 @@ test('publishRoute: the App route only for a repo in agent.repos', () => {
   ];
   for (const [name, settings, repo, want] of cases) assert.equal(publishRoute(settings, repo), want, name);
 });
+
+const withBox = (box: unknown) => parseSettings({ who: { login: 'me' }, state: { dir: '/s' }, watch: { repos: ['a/b'] }, box });
+
+test('the box section: left out is null, the example parses with ~ expanded, an empty one takes the defaults', () => {
+  assert.equal(withBox(undefined).box, null);
+  assert.equal(parseSettings(example).box?.workDir, join(homedir(), 'vig-box-work'));
+  assert.deepEqual(withBox({}).box, { profile: 'vig-box', colima: '/opt/homebrew/bin/colima', docker: '/usr/local/bin/docker', colimaVersion: '0.10.3', workDir: join(homedir(), 'vig-box-work'), minFreeDiskGB: 10, cpus: 1, memoryMB: 1024, pids: 256, shmMB: 512, wallSeconds: 600 });
+});
+
+test('the box section refuses the default profile, relative paths and non-whole limits', () => {
+  const cases: [unknown, RegExp][] = [
+    [{ profile: 'default' }, /box.profile/],
+    [{ profile: 'Has Space' }, /box.profile/],
+    [{ colima: 'colima' }, /box.colima/],
+    [{ docker: 5 }, /box.docker/],
+    [{ colimaVersion: 'latest' }, /box.colimaVersion/],
+    [{ workDir: 'relative/dir' }, /box.workDir/],
+    [{ workDir: '~/Library/Application Support/vig-box' }, /box.workDir/],
+    [{ workDir: '/work/a+b' }, /box.workDir/],
+    [{ wallSeconds: 0 }, /box.wallSeconds/],
+    [{ memoryMB: 1.5 }, /box.memoryMB/],
+    [{ pids: '256' }, /box.pids/],
+    ['yes', /box/],
+  ];
+  for (const [box, pattern] of cases) assert.throws(() => withBox(box), pattern);
+});

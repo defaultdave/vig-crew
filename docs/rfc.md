@@ -93,7 +93,7 @@ Every piece of the private repo has a mark (move, overlay, retire) in [docs/inve
 | Judge whether the after matches the ticket | agent, Haiku with the images | Needs eyes |
 | Explain a red CI run in one line | agent, Haiku | Cheap judgment |
 | Review a diff, tiers 1-2 | agents, Haiku finders and Sonnet refuter | The review swarm |
-| Prove a review finding, tier 3 | runner, in the box | Runs PR code. Waits for the box (plan, deferred); until then comments top out at CHECKED |
+| Prove a review finding, tier 3 | runner, in the box | Runs PR code. Waits for the box (plan step 6b, built; tier 3 follows once the box is proven for it); until then comments top out at CHECKED |
 | Turn review comments and CI logs into a fix-up brief | agent, read-only | Untrusted text in, fixed fields out |
 | Fix-up for red CI or requested changes | agent, Sonnet, in a worktree | Writes code, from the brief |
 | Overnight planning | agent | Decided in a later step |
@@ -188,7 +188,7 @@ Code reads settings; beyond the stack in section 6 it never assumes a host, vend
 - **No session holds all three of: untrusted text, secrets, outward write.** A model session here gets the first at most. Scripts hold the credentials and do the writing, and what a model returns is data: a verdict, a comment, a brief, a walkthrough in the fixed grammar, a diff on a local branch.
 - Each lane has a checked-in list of the tools and commands it may use. Everything else is denied, connectors and tool servers included, and no lane depends on auto mode. The `ask` wrapper starts a session only with its lane's list, and a test fails if a lane that reads untrusted text lists a shell or a web tool.
 - Sessions that read untrusted text (review tiers 1-2, walkthrough drafting, the judge, the CI explainer, the fix-up brief) have read-only file tools: no shell, no web tools, no credentials. They never use a PR checkout as their working directory.
-- The fix-up session needs a shell, so it works from a brief written by a read-only session, not from the raw comments or logs. It runs in a worktree, is denied `gh`, `git push` and reads of credential files, and never pushes. On the host that is a deny rule, not an absent credential; the box, deferred, is what removes the credential.
+- The fix-up session needs a shell, so it works from a brief written by a read-only session, not from the raw comments or logs. It runs in a worktree, is denied `gh`, `git push` and reads of credential files, and never pushes. On the host that is a deny rule, not an absent credential; the box removes the credential.
 - No agent lane may change vig-crew's own guards, gates, caps, tool lists or regression fixtures, or a repo's agent config. The settings file and the state are outside what a session may write.
 - Code from a PR the owner did not write is never installed or run on the host: not by the proof lane, not by review tier 3. Both wait for the box.
 - Guards (push gate, secret guard, write guards) are active in every model session. The wrapper never passes a flag that skips settings or hooks, and the guards come from settings a checkout cannot change. Scripts that call a model are started from a terminal or the scheduler, never from inside a desktop chat session, where the CLI cannot sign in.
