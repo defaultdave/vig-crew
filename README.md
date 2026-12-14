@@ -27,6 +27,17 @@ Node 24 or later.
 
 `npm run lint` is oxlint (correctness rules, warnings denied; config in `.oxlintrc.json`). CI runs these on every PR in the `check` job, on Linux and macOS. The monitor under `tools/monitor` has its own `package.json`, so `check` also runs `npm ci`, `npm run typecheck` and `npm test` there.
 
+### Crew tests
+
+The crew's own pieces (agents, skills, hooks) live in `crew/`, empty until they move in; see `crew/README.md` for the rules. Tests for them come in four layers (#53); three run now, none calls a model.
+
+- Layer 1, `npm run crew-check`: static checks over `crew/` (tools and a model tier declared, a read-only agent with no write tool, publishing pieces with `disable-model-invocation: true`, links that resolve, shell blocks that parse). It also runs inside `npm test`. Fixtures are in `src/crew/fixtures/crew/`.
+- Layer 2, `src/crew/hook-runner.ts`: run a hook command with a JSON fixture on stdin and assert its exit, decision and output. `src/crew/emit-hook.test.ts` uses it on the monitor's emit hook; guards get the same treatment as they move in.
+- Layer 3, seeded evals: waits for the `ask` wrapper (step 4). `crew/README.md` records whether `claude plugin eval` covers it.
+- Layer 4, `src/crew/trace.ts`: replay a recorded run (`src/crew/fixtures/traces/*.jsonl`) through the monitor's fold and assert its shape: agent order, a fix-round cap, nothing published.
+
+Every real failure becomes a fixture.
+
 ### CI
 
 On every PR and every push to `main`: `check (ubuntu-latest)` and `check (macos-latest)` (type check, lint, tests, and the monitor's own checks), `names` (the names check, Linux only; see below), `analyze (javascript-typescript)` (CodeQL). On PRs only: `dependency-review` (fails on a high-severity advisory in a changed dependency; it needs the dependency graph turned on, see the owner steps below). CodeQL also runs weekly. `lint-workflows` (actionlint and zizmor) runs only when a PR or push changes something under `.github/`, so it is not a required check. Dependabot opens weekly updates for npm (root and `tools/monitor`) and GitHub Actions. `NAMES_LIST` is an optional repository secret the owner sets; only the `names` job sees it, and without it the check runs the generic patterns only.
