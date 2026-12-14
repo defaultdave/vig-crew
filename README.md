@@ -11,7 +11,7 @@ Scripts do the noticing and bookkeeping. Models are called by scripts, for named
 
 It is company agnostic: a settings file (`~/.config/vig-crew/settings.json`, see `settings.example.json`) decides what it watches and how it runs.
 
-The local monitor (a read-only dashboard of runs and agents, fed by a hook) is in `tools/monitor`; see its README.
+The local monitor (a read-only dashboard of runs and agents, fed by a hook) is in `tools/monitor`; see its README. It shows the desk too: notify writes `desk.json` beside `desk.md`, and the monitor's desk panel draws it.
 
 Status: early. See `docs/plan.md` for where it stands and `docs/rfc.md` for the design.
 
@@ -98,7 +98,7 @@ One poll: it reads the open PRs of the watched repos, keeps a snapshot of yours 
 
     npm run notify
 
-Run after a poll. It sends one macOS notification for what is new and worth one (failed checks, change requests, approvals, review requests, conflicts, comments by people, a poll that could not run), and redraws `desk.md` in the state folder: what finished since last evening, what waits on you now, decisions, and a detail block that says what did not run and when the last good poll was. Its first run only records what is already there. It takes the same `--settings` and `--state` options.
+Run after a poll. It sends one macOS notification for what is new and worth one (failed checks, change requests, approvals, review requests, conflicts, comments by people, a poll that could not run), and redraws `desk.md` in the state folder (with `desk.json`, the same desk as data, for the monitor): what finished since last evening, what waits on you now, decisions, and a detail block that says what did not run and when the last good poll was. Its first run only records what is already there. It takes the same `--settings` and `--state` options.
 
 Chat when away: with `alerts.chat` set in settings, the same alerts also go to Slack while the Mac has been idle for `alerts.idleMinutes` or its screen is locked. Create a Slack incoming webhook that posts to you, then store its address in the keychain under the item name in settings (the example uses `vig-crew-chat`); the `-w` with no value makes `security` ask for it, so it stays out of your shell history:
 

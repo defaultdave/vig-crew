@@ -1,7 +1,7 @@
 /**
  * Everything the lanes read and write in the state folder, in one place (RFC 5.3).
  * Files only; no other module touches the state folder. The poll writes the
- * logs and snapshots; notify only reads them, and writes `desk.md` and `notify.json`; the
+ * logs and snapshots; notify only reads them, and writes `desk.md`, `desk.json` and `notify.json`; the
  * schedule holds `lock.json` while a run works, and a start that finds it held writes `held.jsonl`.
  *
  * Order matters. A repo's events, its next snapshots and its first-read mark
@@ -361,4 +361,9 @@ export function dropLock(stateDir: string): void {
 /** Replaces `desk.md` whole, so the owner never opens one half written. */
 export function writeDesk(stateDir: string, text: string): void {
   replaceFile(join(stateDir, 'desk.md'), text);
+}
+
+/** Replaces `desk.json` whole, so the monitor never reads one half written. */
+export function writeDeskJson(stateDir: string, text: string): void {
+  replaceFile(join(stateDir, 'desk.json'), text);
 }

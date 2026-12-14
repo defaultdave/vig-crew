@@ -61,7 +61,7 @@ Decisions made while settling the brief are in the plan's decision log.
 | R24 | 17 | Prove changes: bug repro, before and after, screenshots and video | RFC 2.1, 5.2; plan steps 3, 4, 8 |
 | R25 | 18 | The whole ecosystem of agent work, not a PR watcher | RFC title, 4; plan step 11 |
 | R26 | 14 | An autonomous team that moves the owner's work along | RFC opening paragraph, 2.5, 5 (events feed the lanes; code-writing lanes wait for the owner), 5.6, 9.7 (open); plan step 9 |
-| R27 | 19 | One home, tracked as issues | Plan "Where the work is tracked", decision log; issues #18 to #21, #53 |
+| R27 | 19 | One home, tracked as issues | Plan "Where the work is tracked", decision log; issues #18 to #21, #53; monitor screen design `docs/monitor-screen.md` |
 | R28 | 20 | The hand-run ticket workflow stays | RFC 4 (skills used by hand); plan decision log (both stand); issues #22 to #31 |
 | R29 | 21 | Serves an engineer who also leads | Plan step 5 (tracker adapter), step 10; issues #42 to #51 |
 

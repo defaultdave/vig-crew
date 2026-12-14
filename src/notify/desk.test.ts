@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parseSettings } from '../settings.ts';
 import { ME, REPO, snapshot } from '../poll/fixtures.ts';
 import type { PollEvent, PrSnapshot, RunRecord } from '../poll/types.ts';
-import { doneSince, escapeMd, local, renderDesk } from './desk.ts';
+import { buildDesk, doneSince, escapeMd, itemText, local, renderDesk, renderDeskModel } from './desk.ts';
 import type { DeskInput } from './desk.ts';
 import { event, settingsFor } from './fixtures.ts';
 
@@ -97,4 +97,30 @@ test("an agent's PR that asks for the owner's review is on the desk as a review 
   assert.match(section(desk({ settings, snapshots: [snapshot({ ...agentPr })] }), 'To do'), /Nothing waiting/);
   const removed = parseSettings({ who: ME, state: { dir: '/state' }, watch: { repos: [repo] } });
   assert.match(section(desk({ settings: removed, snapshots: [asked] }), 'To do'), /- Review requested: /, 'agent removed from settings');
+});
+
+const inputOf = (over: Partial<DeskInput> = {}): DeskInput => ({ now: at(6, 9), settings: settingsFor('/state'), snapshots: [], events: [], runs: [], poll: { firstRead: {}, away: {}, outages: {}, agents: {} }, notify: { handled: [], mac: { failure: null, unsent: [] }, chat: { failure: null, unsent: [] }, awayCheck: null }, ...over });
+
+test('the model carries each item with its kind, repo, number, title and url, and desk.md is drawn from it', () => {
+  const pr = snapshot({ ci: { state: 'failure', failing: ['check'] }, comments: [said('reviewer-a', '2026-01-05T09:30:00Z')] });
+  const input = inputOf({ snapshots: [pr], events: [event('merged', { id: 'm', at: iso(6, 8), number: 7, title: 'Ship it', url: 'https://github.com/example-org/app/pull/7' })] });
+  const model = buildDesk(input);
+  assert.equal(model.drawnAt, at(6, 9).toISOString());
+  assert.deepEqual(model.done.map((i) => [i.kind, i.repo, i.number, i.title, i.url]), [['merged', REPO, 7, 'Ship it', 'https://github.com/example-org/app/pull/7']]);
+  assert.deepEqual(model.todo.map((i) => [i.kind, i.label, i.repo, i.number, i.title]), [['ci_failed', 'Checks failed', pr.repo, pr.number, pr.title], ['review_comment', 'New comments', pr.repo, pr.number, pr.title]]);
+  assert.deepEqual(model.todo[1]?.by, ['reviewer-a']);
+  assert.deepEqual(model.decisions, []);
+  assert.equal(model.detail.lastPoll, null);
+  assert.equal(renderDeskModel(model), renderDesk(input));
+  assert.equal(itemText({ ...model.done[0]!, number: null, title: '' }), `${REPO}#?`);
+});
+
+test('the detail facts reach the model: what did not run, missed windows, the last polls', () => {
+  const poll = { firstRead: {}, away: {}, agents: {}, outages: { '*': { reason: 'signed_out' as const, since: iso(6, 8) } } };
+  const ran: RunRecord = { lane: 'poll', at: iso(6, 7), ms: 1, result: 'ok', repos: [], events: 0, dropped: 0 };
+  const missed: RunRecord = { lane: 'schedule', at: iso(6, 8), ms: 0, result: 'could_not_run', reason: 'missed_window', since: iso(5, 23), repos: [], events: 0, dropped: 0 };
+  const { detail } = buildDesk(inputOf({ poll, runs: [ran, missed] }));
+  assert.deepEqual(detail.didNotRun, [{ kind: 'outage', what: 'poll', message: 'signed_out', since: iso(6, 8) }]);
+  assert.equal(detail.schedule[0]?.message, `missed window, no poll from ${local(at(5, 23))}`);
+  assert.deepEqual([detail.lastGoodPoll, detail.lastPoll], [iso(6, 7), { at: iso(6, 7), ok: true, reason: null }]);
 });

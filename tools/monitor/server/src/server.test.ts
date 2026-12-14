@@ -34,7 +34,7 @@ test('serves runs, streams new events, and refuses other hosts', async () => {
   fs.writeFileSync(path.join(dir, `${RUN}.jsonl`), event(0, { type: 'run_start', summary: '/review-pr x' }) + event(1) + event(1) + 'not json\n');
 
   const srv = await startServer({
-    config: { port: 0, maxRuns: 10, idleMinutes: 30, endAfterMinutes: 240, eventsDir: dir, alerts: { stuckMinutes: 10, rejectRepeat: 2, cacheHitFloor: 0.6 } },
+    config: { port: 0, maxRuns: 10, idleMinutes: 30, endAfterMinutes: 240, eventsDir: dir, stateDir: dir, alerts: { stuckMinutes: 10, rejectRepeat: 2, cacheHitFloor: 0.6 } },
     watcher: false,
     poll: false,
   });
@@ -63,10 +63,19 @@ test('serves runs, streams new events, and refuses other hosts', async () => {
 
     fs.appendFileSync(path.join(dir, `${RUN}.jsonl`), event(2, { type: 'gate_pass', agent: 'qa', verdict_ref: verdict }));
     srv.tailer.scan();
-    await nextMessage(2);
-    assert.equal(messages[1].type, 'event');
-    assert.equal(messages[1].event.type, 'gate_pass');
-    assert.equal(messages[1].run.gates.pass, 1);
+    await nextMessage(3);
+    assert.deepEqual(messages[1], { type: 'desk', available: false, reason: 'missing' }, 'no desk.json yet');
+    assert.equal(messages[2].type, 'event');
+    assert.equal(messages[2].event.type, 'gate_pass');
+    assert.equal(messages[2].run.gates.pass, 1);
+
+    // notify writes desk.json by replacing it; the watcher pushes what it now holds.
+    fs.writeFileSync(path.join(dir, 'desk.json'), JSON.stringify({ drawnAt: '2026-01-05T10:00:00.000Z', done: [], todo: [], decisions: [] }));
+    srv.desk.check();
+    await nextMessage(4);
+    assert.equal(messages[3].type, 'desk');
+    assert.equal(messages[3].available, true);
+    assert.equal(messages[3].desk.drawnAt, '2026-01-05T10:00:00.000Z');
     ws.close();
 
     const one = await get(srv.port, `/api/runs/${RUN}`);
@@ -94,7 +103,7 @@ test('a verdict link that is a symlink out of .team-verdicts is refused', async 
   const refs = [good, escape];
   fs.writeFileSync(path.join(dir, `${RUN}.jsonl`), event(0, { type: 'run_start', summary: '/review-pr x' }) + refs.map((r, i) => event(i + 1, { type: 'gate_pass', agent: 'qa', verdict_ref: r })).join(''));
   const srv = await startServer({
-    config: { port: 0, maxRuns: 10, idleMinutes: 30, endAfterMinutes: 240, eventsDir: dir, alerts: { stuckMinutes: 10, rejectRepeat: 2, cacheHitFloor: 0.6 } },
+    config: { port: 0, maxRuns: 10, idleMinutes: 30, endAfterMinutes: 240, eventsDir: dir, stateDir: dir, alerts: { stuckMinutes: 10, rejectRepeat: 2, cacheHitFloor: 0.6 } },
     watcher: false,
     poll: false,
   });

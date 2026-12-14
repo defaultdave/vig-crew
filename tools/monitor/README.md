@@ -32,6 +32,7 @@ Back up `settings.json` first. Removing the 10 groups turns capture off (see **T
 
 ## Using the dashboard
 
+- **Desk** (above the Office): what `npm run notify` last wrote to `<state folder>/desk.json` (`VIG_CREW_STATE`, else `~/vig-crew-state`; this does not follow `VIG_CREW_EVENTS`). It shows the drawn-at time, To do items (kind and a link to the PR), the Done count, Decisions and what did not run. It is quiet ("Nothing waiting.") until something waits. The server checks the file every second and pushes a `desk` message on connect and on change; a missing or malformed file reads "desk not available". Only `https://github.com/` addresses become links, and all text is set as text. The design is in `docs/monitor-screen.md`.
 - **Office** (top panel): every run the server holds, not just the selected one, in three bands: *Running* (running or waiting), *Idle*, and *Ended* (collapsed, newest 10; older ones are in the Run picker). Each card shows the command, repo#PR and unit tags (or the title), status with icon and word, pass and reject counts, unit count, the age of its last event, and one signal when there is one: an agent that failed (critical), was rejected, or is waiting on you (warning, not for ended runs). Running, waiting and idle cards also show an agent strip (a chip per started agent in pipeline order, with a glyph and word for its state, grouped under the unit tag when the run has units) and an activity line from the run's latest meaningful event (`senior finished: 185k tokens · 12s ago`; tool calls do not count), so every live run can be read without opening it. Click a card to select that run. The Office always shows wall-clock time, even during replay.
 - **Run picker** (top left): newest activity first. On load, and with *follow new runs* on, a running or waiting run is preferred over an idle one, so a review left open for hours does not take focus from live work. Follow switches only to a live run, and only when that run starts or the current run is not live (never mid-replay). A run that ended by going quiet is chosen only when it is the only run. Labels read `ended (quiet)` for those. The chip and the line under it are the whole run: status, tokens, cache hit rate, gate counts, duration.
 - **Ended by going quiet**: a session can die without SessionEnd (a closed terminal, a crash), so its run never gets `run_end`. After `server.endAfterMinutes` with no event the run reads `ended (quiet 4h)` with a dashed chip and the icon `◌`, its clock stops at its last event, working and waiting agents rest, and stuck and waiting alerts stop. Reject, cache and error alerts stay. It is derived when read: nothing is written to the logs or to `<events folder>/_sessions`, and a new event makes the run running again. Only a whole quiet run ends this way; a unit that is silent inside a live run is not ended and keeps its stuck alert.
@@ -187,6 +188,7 @@ The stream is one way; the server ignores anything a client sends.
 | `event` | each new event, in file order | `{event, run: summary}` |
 | `run_reset` | a run log was truncated or replaced; refetch the run | `{run_id}` |
 | `run_evicted` | dropped past `maxRuns` | `{run_id}` |
+| `desk` | right after `hello`, and when `desk.json` changes | `{available: true, desk}` or `{available: false, reason: 'missing' \| 'malformed'}` |
 
 ### Local only
 
@@ -213,6 +215,8 @@ npm test           # node:test over server/, shared/ and ui/
 |---|---|
 | `server/src/main.ts` | `npm run monitor` entry |
 | `server/src/server.ts` | HTTP routes, WebSocket, wiring the watcher |
+| `server/src/desk.ts` | reads and watches `desk.json`, reducing it to the fields the panel draws |
+| `ui/desk.mjs` | the desk panel's text and which links are allowed (`safeHref`) |
 | `server/src/tail.ts` | follows the `.jsonl` files by byte offset (fs.watch plus a 1 s poll) |
 | `server/src/runs.ts` | in-memory runs, de-duplicated by `event_id`, with per-unit state |
 | `server/src/http.ts` | Host/Origin checks, static files |

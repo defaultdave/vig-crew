@@ -36,6 +36,18 @@
   </section>
 
   <main>
+    <section class="panel desk" aria-labelledby="desk-title">
+      <h2 id="desk-title">Desk <span id="desk-when" class="when"></span></h2>
+      <p id="desk-state" class="muted" role="status"></p>
+      <div id="desk-body" hidden>
+        <h3 id="desk-todo-h" class="sub-h">To do <span id="desk-todo-n" class="when"></span></h3>
+        <ul id="desk-todo" class="desk-list" aria-labelledby="desk-todo-h"></ul>
+        <h3 id="desk-decisions-h" class="sub-h">Decisions <span id="desk-decisions-n" class="when"></span></h3>
+        <ul id="desk-decisions" class="desk-list" aria-labelledby="desk-decisions-h"></ul>
+        <p id="desk-foot" class="muted"></p>
+      </div>
+    </section>
+
     <section class="panel office" aria-labelledby="office-title">
       <h2 id="office-title">Office <span id="office-count" class="when"></span></h2>
       <p id="office-empty" class="muted">No runs yet.</p>

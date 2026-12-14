@@ -209,3 +209,10 @@ summary.sub-h { cursor: pointer; }
 .pill.done { background: var(--raised); border-color: var(--good); }
 .pill.idle { color: var(--muted); }
 text.unit-head-label { fill: var(--ink-2); font: 600 13px var(--mono); }
+
+/* Desk: quiet by default; what waits has a bar and the warning colour. */
+.desk-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.desk-item { border-left: 4px solid var(--blocked); background: var(--raised); border-radius: 6px; padding: 0.35rem 0.6rem; overflow-wrap: anywhere; }
+.desk-kind { font: 600 0.85rem var(--mono); color: var(--blocked); margin-right: 0.5rem; }
+.desk-item a { color: var(--ink); }
+.desk-quiet { color: var(--muted); font: 0.9rem var(--mono); margin: 0; }
