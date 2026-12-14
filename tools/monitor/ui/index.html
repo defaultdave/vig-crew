@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="monitor-token" content="">
   <title>vig-crew-monitor</title>
   <link rel="stylesheet" href="/ui/style.css">
   <link rel="icon" href="data:,">
@@ -14,6 +15,7 @@
   <header class="bar">
     <h1>vig-crew-monitor</h1>
     <button type="button" id="mark-seen" title="Clear the highlight on rows that changed since you last looked">Mark all seen</button>
+    <button type="button" id="settings-toggle" aria-expanded="false" aria-controls="settings">Settings</button>
     <button type="button" id="drawer-toggle" aria-expanded="false" aria-controls="drawer">Details: graph, timeline, events, replay</button>
   </header>
 
@@ -47,6 +49,30 @@
     <span id="foot-tokens"></span>
     <span id="foot-cache"></span>
   </footer>
+
+  <div id="settings" class="drawer settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+    <div class="drawer-head">
+      <h2 id="settings-title" tabindex="-1">Settings</h2>
+      <button type="button" id="settings-close">Close (Esc)</button>
+    </div>
+    <p id="settings-note" class="muted"></p>
+    <p id="settings-status" class="settings-status" role="status"></p>
+    <form id="settings-form" class="panel settings-form" novalidate hidden>
+      <h3>Change</h3>
+      <div id="settings-fields"></div>
+      <p id="settings-file-error" class="field-error" role="alert"></p>
+      <button type="submit" id="settings-save">Save</button>
+    </form>
+    <section id="fast" class="panel settings-form" aria-labelledby="fast-title" hidden>
+      <h3 id="fast-title">Fast polling</h3>
+      <p id="fast-state" class="muted"></p>
+      <div id="fast-buttons" class="fast-buttons"></div>
+    </section>
+    <section id="settings-shown" class="panel" aria-labelledby="shown-title" hidden>
+      <h3 id="shown-title">Read-only here</h3>
+      <div id="shown-body"></div>
+    </section>
+  </div>
 
   <div id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden>
     <div class="drawer-head">

@@ -1,6 +1,6 @@
 # vig-crew-monitor
 
-A local, read-only view of what the crew pipeline is doing while it runs. It observes; it never changes what agents do or decide.
+A local view of what the crew pipeline is doing while it runs. It observes; it never changes what agents do or decide. The one thing it can change is a short allowlist of settings (see "Settings").
 
 Status: the dashboard, with the Office (every run at a glance), one row per unit, a timeline grouped by unit, parent names taken from agent ids, and runs that end by going quiet. Events record who spawned each agent and which unit of work it belongs to.
 
@@ -169,7 +169,7 @@ cat $TMPDIR/ev/*.jsonl
 
 ## Server API
 
-All endpoints are `GET` (anything else gets 405). Responses are JSON with `cache-control: no-store`.
+All endpoints are `GET`, except `POST /api/settings` (see "Settings"); any other method gets 405. Responses are JSON with `cache-control: no-store`.
 
 | Endpoint | Returns |
 |---|---|
@@ -177,6 +177,7 @@ All endpoints are `GET` (anything else gets 405). Responses are JSON with `cache
 | `/api/runs/:run_id` | `{summary, state, units, events}`: the raw folded state, one raw state per unit (never settled as quiet), and every event in order, for replay |
 | `/api/verdict?path=<verdict_ref>` | `{path, mtime, size, truncated, text}` for a verdict file. Only paths that appear as a `verdict_ref` in a loaded event are served, at most 256 KB, passed through `redact()`. 404 if the file is gone (a removed worktree) |
 | `/api/config` | alert thresholds and limits (`idleMinutes`, `endAfterMinutes`, `maxRuns`), for the UI |
+| `/api/settings` | the settings file's values: what may be edited, what is shown read-only, the file's path and its version |
 | `/api/health` | run and event counts, unparseable lines, connected clients, watcher roots |
 | `/ws` | the live stream (below) |
 | `/`, `/ui/*`, `/shared/*` | the dashboard and the shared state code |
@@ -199,7 +200,29 @@ The stream is one way; the server ignores anything a client sends.
 
 ### Local only
 
-The server listens on 127.0.0.1 and makes no outbound requests. It rejects any request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`, and any browser `Origin` other than those, so a page on another site cannot reach it through DNS rebinding. There is no auth, by design: anyone who can open a local port on this machine can read it.
+The server listens on 127.0.0.1 and makes no outbound requests. It rejects any request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`, and any browser `Origin` other than those, so a page on another site cannot reach it through DNS rebinding. There is no login, by design: anyone who can open a local port on this machine can read it. Writing settings needs more (see "Settings").
+
+## Settings
+
+The **Settings** button in the header opens a panel (same drawer style as Details: the page behind it is inert, Escape closes it, every input has a label, results are announced through a status region). It shows the settings file's path and:
+
+- **Read-only here**: who and teams, watched repos, the schedule's tick and label (from `VIG_CREW_LABEL` or the default; the job itself is not asked), the state folder, whether chat alerts are on and the keychain item's *name* (the keychain is never read), and whether agent, box and test bed are on.
+- **Change** (the only things it can write): `watch.pollMinutes.day` and `.night`, `watch.dayHours.start` and `.end`, `watch.stalledHours` and `alerts.idleMinutes`. Only the fields you changed are sent. The server checks them with the same `parseSettings` the poll and the schedule use, so a poll time shorter than the schedule's tick, a day that does not start before it ends, a stalled time under 1 and the rest are refused with a message under the field.
+- **Fast polling**: "Poll every minute for 15, 30 or 60 minutes" stores `watch.fastPollUntil` (an ISO time, at most 24 hours ahead). Every tick polls until then; past it the normal day and night values apply again with no further write. While it is on, the health strip shows "fast polling until HH:MM". "Stop fast polling" removes the key.
+
+A saved change applies on the next scheduled tick (the tick reads settings fresh); nothing is reinstalled. Which settings file: `VIG_CREW_SETTINGS`, else `~/.config/vig-crew/settings.json`.
+
+How a write is kept safe:
+
+- The server binds to 127.0.0.1 only (not configurable).
+- `GET /api/settings` checks `Host` like every other read. `POST /api/settings` also needs an `Origin` that is the monitor's own (a request with none is refused), `Content-Type: application/json`, an `x-monitor-token` header holding a random token made at each start, and an `If-Match` header holding the version the panel loaded. The token reaches the page only inside its own HTML (a `<meta name="monitor-token">`), never from an API a web page could read.
+- The body may hold only the seven allowlisted keys; any other key refuses the whole body (400), so repos, teams, login, chat, agent, box, test bed, the state folder and the schedule can never be written from here.
+- The change is merged into the JSON the file holds: every other key keeps its value and its place, and the file's indentation is kept. It is written atomically (temp file in the same folder, fsync, rename) and the previous file stays beside it as `settings.json.bak` (one generation: the next save replaces it).
+- If the file's text changed since the panel loaded it (the version is a hash of the text), the write is refused with 409 and nothing is written; close and reopen Settings.
+- **One rule for links and places**: the settings file must be a regular file that is not a symlink, and its real path must be under the home folder (by the passwd entry, not `$HOME`). Anything else is neither read nor written, and the panel says why.
+- Limits: a write is also refused when the file does not pass its own checks today (fix it by hand first), and the comparison of version and rename are two steps, so a hand edit in the same millisecond window is not caught.
+
+Tests: `server/src/settings.test.ts` (validation per field, merge, conflict, links), `server/src/http.test.ts` and `server/src/server.test.ts` (Host, Origin, type, token, version), `ui/settings.test.mjs` (the form model), and `src/schedule/due.test.ts` (the fast-poll decision, in `intervalMinutes`).
 
 ## Dependencies
 

@@ -258,3 +258,22 @@ text.unit-head-label { fill: var(--ink-2); font: 600 13px var(--mono); }
 .drawer .drawer-body > * { margin-bottom: 0.8rem; }
 .drawer .alerts { padding-left: 0; padding-right: 0; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* The settings panel: the same drawer, with a form, a fast-poll row and read-only groups. */
+.bar #settings-toggle { margin-left: auto; }
+.bar #settings-toggle + #drawer-toggle { margin-left: 0; }
+.settings { width: min(40rem, 100vw); }
+.settings h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+.settings .panel { margin-bottom: 0.8rem; }
+.settings button, .settings input { min-height: 44px; }
+.settings-row { display: grid; gap: 0.2rem; margin-bottom: 0.7rem; }
+.settings-row label { font-weight: 600; }
+.settings-row input { width: 9rem; }
+.settings-row .unit { color: var(--muted); font-size: 0.85rem; }
+.field-error { color: var(--rejected); margin: 0.2rem 0; min-height: 0; }
+.field-error:empty { display: none; }
+.settings-status { min-height: 1.2rem; margin: 0.4rem 0; }
+.fast-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.settings dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1rem; margin: 0 0 0.6rem; }
+.settings dt { color: var(--muted); }
+.settings dd { margin: 0; overflow-wrap: anywhere; }

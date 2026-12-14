@@ -115,3 +115,67 @@ test('a verdict link that is a symlink out of .team-verdicts is refused', async 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/** A request with every header settable, since fetch will not set Host or Origin freely. */
+function send(port: number, method: string, p: string, headers: Record<string, string>, body?: string): Promise<{ status: number; body: any; text: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { host: `127.0.0.1:${port}`, ...headers } }, (res) => {
+      let text = '';
+      res.on('data', (c) => (text += c));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, text, body: text.startsWith('{') ? JSON.parse(text) : text }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+test('settings: the token comes in the page, a write needs it with the right Origin, type and version', async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'crewmon-srv-')));
+  const file = path.join(dir, 'settings.json');
+  fs.writeFileSync(file, JSON.stringify({ who: { login: 'me' }, state: { dir: '/s' }, watch: { repos: ['a/b'] } }, null, 2));
+  const srv = await startServer({
+    config: { port: 0, maxRuns: 10, idleMinutes: 30, endAfterMinutes: 240, eventsDir: dir, stateDir: dir, alerts: { stuckMinutes: 10, rejectRepeat: 2, cacheHitFloor: 0.6 } },
+    watcher: false,
+    poll: false,
+    settings: { file, root: dir, now: () => new Date('2026-12-14T12:00:00.000Z') },
+  });
+  try {
+    const own = `http://127.0.0.1:${srv.port}`;
+    const token = /<meta name="monitor-token" content="([0-9a-f]{64})">/.exec((await get(srv.port, '/')).body)?.[1];
+    assert.ok(token, 'the page carries a per-start token');
+    assert.equal((await get(srv.port, '/api/config')).body.token, undefined, 'no endpoint hands it out');
+
+    const view = (await get(srv.port, '/api/settings')).body;
+    assert.equal(view.ok, true);
+    assert.equal((await get(srv.port, '/api/settings', `evil.example:${srv.port}`)).status, 403, 'a read checks Host too');
+
+    const json = { 'content-type': 'application/json', origin: own, 'x-monitor-token': token, 'if-match': `"${view.version}"` };
+    const body = JSON.stringify({ watch: { stalledHours: 6 } });
+    const cases: [string, Record<string, string>, number][] = [
+      ['no token', { 'x-monitor-token': '' }, 403],
+      ['other origin', { origin: 'http://evil.example' }, 403],
+      ['no origin', { origin: '' }, 403],
+      ['form type', { 'content-type': 'application/x-www-form-urlencoded' }, 415],
+      ['no version', { 'if-match': '' }, 428],
+      ['stale version', { 'if-match': `"${'0'.repeat(32)}"` }, 409],
+    ];
+    for (const [name, over, want] of cases) {
+      const headers = Object.fromEntries(Object.entries({ ...json, ...over }).filter(([, v]) => v !== ''));
+      assert.equal((await send(srv.port, 'POST', '/api/settings', headers, body)).status, want, name);
+    }
+    assert.equal((await send(srv.port, 'POST', '/api/settings', { ...json, host: `evil.example:${srv.port}` }, body)).status, 403, 'rebinding host');
+    assert.equal((await send(srv.port, 'POST', '/api/runs', json, body)).status, 405, 'no other endpoint takes a write');
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).watch.stalledHours, undefined, 'nothing written so far');
+
+    const ok = await send(srv.port, 'POST', '/api/settings', json, body);
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.editable.watch.stalledHours, 6);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).watch.stalledHours, 6);
+    assert.equal((await send(srv.port, 'POST', '/api/settings', json, body)).status, 409, 'the same version again is stale');
+    const bad = await send(srv.port, 'POST', '/api/settings', { ...json, 'if-match': `"${ok.body.version}"` }, JSON.stringify({ watch: { stalledHours: 0 } }));
+    assert.deepEqual([bad.status, Object.keys(bad.body.errors)], [400, ['watch.stalledHours']]);
+  } finally {
+    await srv.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

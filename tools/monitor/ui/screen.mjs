@@ -21,6 +21,7 @@ import { CACHE_MIN_TOKENS } from './alerts.mjs';
 import { deskView, safeHref } from './desk.mjs';
 import { fmtClock, fmtCoarse, fmtPct, fmtTokens, QUIET_ICON, STATUS_ICON, statusText } from './format.mjs';
 import { statusAt } from './office.mjs';
+import { fastStatus } from './settings.mjs';
 import { unitTag } from '../shared/state.mjs';
 
 /**
@@ -268,9 +269,17 @@ function doneOf(state, runs, at, sinceMs) {
  * @param {number} quietRuns runs that went quiet since the day began
  * @param {Connection} conn
  * @param {number} now
+ * @param {string | null} [fastUntil] the settings' fast-poll time; while it is ahead, a last item says so
  * @returns {HealthItem[]}
  */
-export function healthItems(state, quietRuns, conn, now) {
+export function healthItems(state, quietRuns, conn, now, fastUntil = null) {
+  const fast = fastStatus(fastUntil, now);
+  const all = healthBase(state, quietRuns, conn, now);
+  return fast === null ? all : [...all, { level: 'ok', icon: '✓', label: 'Polling', text: fast }];
+}
+
+/** @param {DeskState | null} state @param {number} quietRuns @param {Connection} conn @param {number} now @returns {HealthItem[]} */
+function healthBase(state, quietRuns, conn, now) {
   /** @type {(level: HealthItem['level'], label: string, text: string) => HealthItem} */
   const item = (level, label, text) => ({ level, label, text, icon: level === 'ok' ? '✓' : level === 'warn' ? '⚠' : '✗' });
   const quiet = item(quietRuns > 0 ? 'warn' : 'ok', 'Runs', `${quietRuns} gone quiet`);
@@ -348,11 +357,11 @@ export function dayStartOf(now) {
 
 /**
  * The whole screen.
- * @param {{ desk: DeskState | null, runs: RunSummary[], now: number, lim: Limits, th: Thresholds, conn: Connection, seen: Record<string, string> | null }} input
+ * @param {{ desk: DeskState | null, runs: RunSummary[], now: number, lim: Limits, th: Thresholds, conn: Connection, seen: Record<string, string> | null, fastUntil?: string | null }} input
  *   seen: each run's signature when the owner last looked, or null when they never have (nothing is "changed" then)
  * @returns {Screen}
  */
-export function buildScreen({ desk, runs, now, lim, th, conn, seen }) {
+export function buildScreen({ desk, runs, now, lim, th, conn, seen, fastUntil = null }) {
   const dayStart = dayStartOf(now);
   /** @type {StatusMap} */
   const at = new Map(runs.map((r) => [r.run_id, statusAt(r, now, lim)]));
@@ -383,7 +392,7 @@ export function buildScreen({ desk, runs, now, lim, th, conn, seen }) {
   // A quiet run that still waits on the owner is listed under Needs you, so it is not also counted as gone quiet.
   const quietRuns = runs.filter((r) => at.get(r.run_id)?.quiet && !asking.has(r.run_id) && (ms(r.last_ts) ?? 0) >= sinceMs).length;
   return {
-    health: healthItems(desk, quietRuns, conn, now),
+    health: healthItems(desk, quietRuns, conn, now, fastUntil),
     needs: needs.rows,
     needsNote: needs.note,
     moving,

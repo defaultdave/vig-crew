@@ -138,3 +138,11 @@ test('the box section refuses the default profile, relative paths and non-whole 
   ];
   for (const [box, pattern] of cases) assert.throws(() => withBox(box), pattern);
 });
+
+test('watch.fastPollUntil is an ISO time with a zone, kept when set and absent otherwise; an expired one is fine', () => {
+  const base = { who: { login: 'me' }, state: { dir: '/s' } };
+  const watch = (extra: object) => ({ ...base, watch: { repos: ['a/b'], ...extra } });
+  assert.equal('fastPollUntil' in parseSettings(watch({})).watch, false);
+  assert.equal(parseSettings(watch({ fastPollUntil: '2020-01-01T00:00:00Z' })).watch.fastPollUntil, '2020-01-01T00:00:00Z');
+  for (const bad of ['soon', '2026-12-14', '2026-12-14T10:00:00', 5, ['2026-12-14T10:00:00Z']]) assert.throws(() => parseSettings(watch({ fastPollUntil: bad })), /watch.fastPollUntil/, String(bad));
+});
