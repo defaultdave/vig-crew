@@ -162,6 +162,8 @@ test('asks: what waits on the owner, read from each agent and not from the last 
     ['a failed turn then the same agent works on (the owner answered)', [ev({ ts: sec(1), type: 'error', agent: 'a', source: 'hook:StopFailure' }), ev({ ts: sec(9), type: 'tool_call', agent: 'a' })], []],
     ['a failed tool call is not a failed turn', [ev({ ts: sec(1), type: 'error', agent: 'a', source: 'hook:PostToolUseFailure' })], []],
     ['oldest first', [wait('b', 8, 'turn ended'), wait('a', 3, 'turn ended')], [['a', 'blocked', sec(3), 'turn ended'], ['b', 'blocked', sec(8), 'turn ended']]],
+    ['a second failed turn still asks', [ev({ ts: sec(1), type: 'error', agent: 'a', source: 'hook:StopFailure' }), ev({ ts: sec(59), type: 'error', agent: 'a', source: 'hook:StopFailure' })], [['a', 'error', sec(59), '']]],
+    ['a new wait while still blocked restarts its age', [wait('a', 1, 'turn ended'), wait('a', 30, 'permission prompt: Bash')], [['a', 'blocked', sec(30), 'permission prompt: Bash']]],
     ['a run that ended asks nothing', [wait('a', 1, 'permission prompt'), ev({ ts: sec(2), type: 'run_end', agent: 'orchestrator' })], []],
   ];
   for (const [name, events, want] of cases) assert.deepEqual(asksOf(foldEvents(events, RUN)).map((a) => [a.agent, a.kind, a.since, a.text]), want, name);

@@ -51,6 +51,19 @@ test('with several asks a prompt or failure beats a turn end, and the oldest com
   assert.deepEqual([need?.kind, need?.since], ['permission', ago(9)]);
 });
 
+test('a run that went quiet still asks for a prompt or a failure, but a turn end counts as gone quiet', () => {
+  const old = 400;
+  const prompt = waiting('permission prompt: Bash', old, { quiet: true });
+  const failure = failed(old, { quiet: true });
+  const turnEnd = waiting('turn ended, waiting on you', old, { quiet: true });
+  assert.equal(runNeed(prompt, NOW)?.kind, 'permission');
+  assert.equal(runNeed(failure, NOW)?.kind, 'failed');
+  assert.equal(runNeed(turnEnd, NOW), null, 'a session closed at its prompt cannot be answered');
+  const s = screen([turnEnd]);
+  assert.equal(s.needs.length, 0);
+  assert.equal(s.health[3].text, '1 gone quiet');
+});
+
 test('a failed turn that the owner has answered no longer asks (no ask left), and the run moves again', () => {
   const answered = run({ agents: { senior: 'error' }, asks: [], last_event: { ts: ago(2), type: 'error', agent: 'senior', text: 'StopFailure' } });
   assert.equal(runNeed(answered, NOW), null);
@@ -65,9 +78,9 @@ test('a wait the owner never answered stays under Needs you after the run went s
   const quietTurn = waiting('turn ended, waiting on you', longAgo + 5, { run_id: 'pm-quiet', quiet: true });
   const quietRun = run({ run_id: 'silent', last_ts: ago(longAgo) });
   const s = screen([quietWait, quietTurn, quietRun]);
-  assert.deepEqual(s.needs.map((n) => n.id), ['run:senior-aaaa-1', 'run:pm-quiet']);
+  assert.deepEqual(s.needs.map((n) => n.id), ['run:senior-aaaa-1']);
   assert.deepEqual(s.moving, [], 'a quiet run is never under Moving');
-  assert.equal(s.health[3].text, '1 gone quiet', 'only the quiet run with nothing waiting is counted as gone quiet');
+  assert.equal(s.health[3].text, '2 gone quiet', 'a turn end that went quiet is a session left behind, counted as gone quiet like a silent run');
 });
 
 test('Needs you: run prompts and failures first, then PR to-dos oldest first, then turn waits oldest first', () => {

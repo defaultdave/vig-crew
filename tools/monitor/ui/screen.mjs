@@ -110,7 +110,9 @@ function badgesOf(r, rejects, now, th) {
  * What a run asks of the owner, or null, read from the agents that wait (`run.asks`, with their own
  * since times) and not from the run's last event, which a sibling agent's next event replaces. A permission
  * prompt and a failed turn count at once; a turn that ended counts once it has waited WAIT_MINUTES (until
- * then the run is "at prompt" under Moving). A run that went quiet still asks: nobody answered it.
+ * then the run is "at prompt" under Moving). A run that went quiet still asks for a prompt or a failure
+ * (nobody answered it), but not for a turn end: a session closed at its prompt looks the same and
+ * cannot be answered, so it counts as gone quiet instead.
  * Only a run that really ended asks nothing. Among several asks, a prompt or failure beats a turn end,
  * and the oldest comes first.
  * @param {RunSummary} run
@@ -125,7 +127,7 @@ export function runNeed(run, now) {
     const since = ms(a.since);
     if (a.kind === 'error') found.push({ kind: 'failed', since: a.since, detail: 'a turn failed' });
     else if (PERMISSION.test(a.text)) found.push({ kind: 'permission', since: a.since, detail: a.text });
-    else if (since !== null && now - since >= WAIT_MINUTES * MIN) found.push({ kind: 'turn_wait', since: a.since, detail: 'turn ended, waiting on you' });
+    else if (!run.quiet && since !== null && now - since >= WAIT_MINUTES * MIN) found.push({ kind: 'turn_wait', since: a.since, detail: 'turn ended, waiting on you' });
   }
   const rank = (/** @type {RunNeed} */ n) => (n.kind === 'turn_wait' ? 1 : 0);
   found.sort((x, y) => rank(x) - rank(y) || (ms(x.since) ?? Infinity) - (ms(y.since) ?? Infinity));

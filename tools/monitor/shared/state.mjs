@@ -355,7 +355,9 @@ export function applyEvent(run, ev) {
   if (!ev.agent) return next;
   const prev = run.agents[ev.agent] ?? emptyAgent(ev.agent, ev);
   const delta = agentDelta(prev, ev);
-  const changed = delta.state !== undefined && delta.state !== prev.state;
+  // `since` is when the current ask began: a new wait or a new failed turn restarts it even in the same state
+  // (the owner answered in between without an event), so its age and the "answered" test read the new one.
+  const changed = delta.state !== undefined && (delta.state !== prev.state || ev.type === 'waiting' || delta.state === 'error');
   next.agents = {
     ...run.agents,
     [ev.agent]: { ...prev, ...delta, since: changed || !prev.since ? ev.ts : prev.since, last_ts: ev.ts, last_event_id: ev.event_id },
