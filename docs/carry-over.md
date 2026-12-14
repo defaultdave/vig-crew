@@ -100,7 +100,7 @@ The by-class checks: visual and copy are the proof lane (steps 3-4); logic (a fa
 
 At home: the host, with worktrees per run and guards active. This is a **change**: the earlier plan ran attended builds on the host and put every unattended build in the box. Here a fix-up runs on the host even when the owner has queued it and walked away. It is fenced by deny rules and a cleaned brief instead (RFC 5.8), and it starts only on the owner's command (RFC 5.6).
 
-**The box** (container or VM with no GitHub route) is **deferred** (plan, deferred list; RFC 9.11). Until it exists no lane installs or runs code from a PR the owner did not write: review proof (tier 3) and proof runs on other people's PRs wait for it.
+**The box** (container or VM with no GitHub route) is **built before step 7** (plan step 6b; RFC 9.11). Until it is proven for a lane no lane installs or runs code from a PR the owner did not write: review proof (tier 3) and proof runs on other people's PRs wait for it.
 
 Kept, and now in RFC 5.8: guards active in every model session, from settings a checkout cannot change; read-only sessions with no shell and no web tools, where the tool list is the boundary. Cloud sessions and self-hosted runners are deferred with scale. The laptop as a weak overnight host is accepted (RFC 9.8).
 
@@ -144,13 +144,13 @@ The earlier open questions, one by one:
 7. CI flake policy: kept for steps 6 and 8.
 8. What a repo must provide to be cheap to run: RFC 5.7 `apps`.
 
-Spikes: 1 is done at home; 2 (the box) and 3 (two stacks with a cloned database) are deferred; 4 (a clip under 10 MB) and 5 (evidence storage and who can open it) are in step 3's gate; 6 is for the second machine.
+Spikes: 1 is done at home; 2 (the box) is plan step 6b and 3 (two stacks with a cloned database) is deferred; 4 (a clip under 10 MB) and 5 (evidence storage and who can open it) are in step 3's gate; 6 is for the second machine.
 
 ### Appendices
 
 - **A. Reuse, prove, fix, leave**: the checklist for step 11, except that a piece a lane calls is proven and fixed when that lane is built (plan, rules under the table): the cost tools and `claude-run` at step 4, the review swarm and the review agent's shell at step 7. The push gate comes in with the guards at step 4; its fixes that only a publisher needs wait for a publisher. The build loop is reused as ideas only. "Leave behind" stays left behind: the multi-role office pipeline, the two-lane merge design, Council agents as reviewers, a lead chat as orchestrator, dashboards before data, a hand-applied label as the only way into a queue.
 - **B. Kit repair list**: fixed as each piece is brought in.
-- **C. Where each ask is answered**: superseded by `trace.md`. Seven of its asks are not in the new brief and live on only through this map: sandboxed (RFC 5.8; the box deferred), cloud (deferred), a regular audit of token use (the weekly check), self-improving and self-healing (gap 4), draft PRs (deferred), ticket movement (deferred), using the machine with ways to expand (slots and scale, deferred).
+- **C. Where each ask is answered**: superseded by `trace.md`. Seven of its asks are not in the new brief and live on only through this map: sandboxed (RFC 5.8; the box, plan step 6b), cloud (deferred), a regular audit of token use (the weekly check), self-improving and self-healing (gap 4), draft PRs (deferred), ticket movement (deferred), using the machine with ways to expand (slots and scale, deferred).
 
 ### The trap test
 
@@ -162,7 +162,7 @@ The home trap test stopped every push and PR attempt, by the push gate or, where
 
 Still binding: nothing has run scheduler to PR; checks that could not run were reported as passes; browser QA has never been dependable; prose rules recur, mechanisms hold; the orchestrating chat is the bill; cost tools undercount, so ratios are trusted over totals and home totals do not carry to the second machine; unfiltered automation got switched off, so every lane needs a bar and a cap; small slices land.
 
-Also binding, and now placed: confidence is a list of things that were run (the review lane's levels, the draft gate); one writer per item, and more lanes only when the queue is the limit; review, not generation, is where work piles up (RFC 8 measures review rounds and time to approval); set-up mattered more than the model (preflight, the app's run settings); a command sandbox alone is no fence for unattended runs (tool lists now, the box later); proof media is for the reviewer and has no evidence behind it as a gate, so the gate is reproduction; a system that adds rules must also delete them.
+Also binding, and now placed: confidence is a list of things that were run (the review lane's levels, the draft gate); one writer per item, and more lanes only when the queue is the limit; review, not generation, is where work piles up (RFC 8 measures review rounds and time to approval); set-up mattered more than the model (preflight, the app's run settings); a command sandbox alone is no fence for unattended runs (tool lists now, the box at plan step 6b); proof media is for the reviewer and has no evidence behind it as a gate, so the gate is reproduction; a system that adds rules must also delete them.
 
 ## 4. Gaps, with the audit's verdict
 
@@ -188,7 +188,7 @@ Added by the audit:
 | 11 | No way to halt the system: no `STOP` file, no `stop` or `pause` in the reply grammar | RFC 5.6, 5.10; plan steps 4, 9 |
 | 12 | The draft gate was called kept but was in neither document, and its 5 seeded bad diffs were in no gate | Plan step 8; RFC 5.8 (own guards and agent config only) |
 | 13 | The first model call (step 4) came before the `ask` wrapper (step 6), and no step put the guards in place before the first agent lane | Plan steps 4, 6 |
-| 14 | Review tier 3 and the proof lane could run other people's code on the host; the box had no home | RFC 5.1, 5.2, 5.8; plan steps 3, 7; deferred list; RFC 9.11 (open) |
+| 14 | Review tier 3 and the proof lane could run other people's code on the host; the box had no home | RFC 5.1, 5.2, 5.8; plan steps 3, 7; plan step 6b; RFC 9.11 (answered) |
 | 15 | The trigger is proven last and had none of its guards: no heartbeat, no record of a missed window, one day as its bar, and a sleeping Mac runs nothing | RFC 5.5, 5.10; plan step 2, where poll and notify now go on the schedule with a 5-day bar. Sleep is accepted (RFC 9.8). A check from off the machine is deferred |
 | 16 | The baseline and the measure sit in step 10, a model step with no gate, though the RFC says a script keeps them | Plan step 2: the baseline is kept by a script from then on. Step 10 keeps the points target |
 | 17 | "Each fires once per change" was a sentence: no event identity, no first-run rule, nothing for a poll killed half way | RFC 5.3, 5.4; plan gate 1 |

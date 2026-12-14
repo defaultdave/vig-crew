@@ -62,6 +62,29 @@ export type Settings = {
     /** The installed agent-git launcher the script calls, or `null` for the default install folder. */
     launcher: string | null;
   } | null;
+  /**
+   * The box (RFC 5.8, 9.11): a dedicated Colima VM that runs code from a PR the owner did not write, one container per run, no network. `null` when not set up.
+   * Never the `default` Colima profile and never Docker Desktop: the runner talks to this profile's own socket.
+   */
+  box: {
+    /** The Colima profile that holds the box VM and nothing else. */
+    profile: string;
+    /** Absolute paths, because launchd's PATH lacks `/usr/local/bin`. */
+    colima: string;
+    docker: string;
+    /** The one Colima release the box has been proven on. A different one ends a run as "could not run". */
+    colimaVersion: string;
+    /** The only host folder the VM mounts: each run gets an `in` and an `out` folder under it. */
+    workDir: string;
+    /** A run needs at least this much free disk, in the VM and in `workDir`'s volume. */
+    minFreeDiskGB: number;
+    cpus: number;
+    memoryMB: number;
+    pids: number;
+    shmMB: number;
+    /** Wall-clock limit of one run, enforced inside the container as well as by the runner. */
+    wallSeconds: number;
+  } | null;
 };
 
 /** The settings file at its fixed place, from the passwd entry: neither `VIG_CREW_SETTINGS` nor `$HOME` can move it. Used where the caller is not trusted. */
@@ -79,6 +102,9 @@ const isName = (v: unknown): v is string => typeof v === 'string' && REPO.test(v
 const AGENT = /^(app\/)?[\w.-]+(\[bot\])?$/;
 
 /** Expands a leading `~` and makes the path absolute. */
+/** The characters a box folder may have: the reaper in the VM takes the heartbeat path inside a shell script, so nothing else is allowed. */
+export const SAFE_PATH = /^[A-Za-z0-9._/-]+$/;
+
 const expand = (path: string): string => resolve(path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path);
 
 const agentKey = (login: string): string => login.toLowerCase().replace(/^app\//, '').replace(/\[bot\]$/, '');
@@ -141,9 +167,41 @@ function testbedOf(raw: Partial<NonNullable<Settings['testbed']>> | null, agentR
   return { mine, theirs, app, launcher: typeof launcher === 'string' ? expand(launcher) : null };
 }
 
+/** The box section: every value has a default, the paths are absolute, and the profile is never `default`. */
+function boxOf(raw: Partial<NonNullable<Settings['box']>> | null | undefined, errors: string[]): Settings['box'] {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw !== 'object') {
+    errors.push('box: an object or left out');
+    return null;
+  }
+  const before = errors.length;
+  const profile = raw.profile ?? 'vig-box';
+  if (!(typeof profile === 'string' && /^[a-z][a-z0-9-]{0,30}$/.test(profile) && profile !== 'default')) errors.push('box.profile: a Colima profile name for boxes only, never "default"');
+  const path = (key: 'colima' | 'docker', fallback: string): string => {
+    const v = raw[key] ?? fallback;
+    if (!(typeof v === 'string' && isAbsolute(v))) errors.push(`box.${key}: an absolute path`);
+    return typeof v === 'string' ? v : fallback;
+  };
+  const colima = path('colima', '/opt/homebrew/bin/colima');
+  const docker = path('docker', '/usr/local/bin/docker');
+  const colimaVersion = raw.colimaVersion ?? '0.10.3';
+  if (!(typeof colimaVersion === 'string' && /^\d+\.\d+\.\d+$/.test(colimaVersion))) errors.push('box.colimaVersion: "major.minor.patch"');
+  const workDir = raw.workDir ?? '~/vig-box-work';
+  if (!(typeof workDir === 'string' && (isAbsolute(workDir) || workDir.startsWith('~/')))) errors.push('box.workDir: an absolute path, or "~/..."');
+  else if (!SAFE_PATH.test(expand(workDir))) errors.push('box.workDir: letters, digits, "." "_" "-" and "/" only, once "~" is expanded (the reaper in the VM takes the path in a script)');
+  const whole = (key: 'minFreeDiskGB' | 'cpus' | 'memoryMB' | 'pids' | 'shmMB' | 'wallSeconds', fallback: number): number => {
+    const v = raw[key] ?? fallback;
+    if (!(isNum(v) && Number.isInteger(v) && v >= 1)) errors.push(`box.${key}: a whole number, at least 1`);
+    return isNum(v) ? v : fallback;
+  };
+  const limits = { minFreeDiskGB: whole('minFreeDiskGB', 10), cpus: whole('cpus', 1), memoryMB: whole('memoryMB', 1024), pids: whole('pids', 256), shmMB: whole('shmMB', 512), wallSeconds: whole('wallSeconds', 600) };
+  if (errors.length > before) return null;
+  return { profile: profile as string, colima, docker, colimaVersion: colimaVersion as string, workDir: expand(workDir as string), ...limits };
+}
+
 export function parseSettings(raw: unknown): Settings {
   const errors: string[] = [];
-  const s = raw as (Omit<Partial<Settings>, 'alerts' | 'schedule' | 'baseline' | 'agent' | 'testbed'> & { alerts?: Partial<Settings['alerts']>; schedule?: Partial<Settings['schedule']>; baseline?: Partial<Settings['baseline']>; agent?: Partial<NonNullable<Settings['agent']>> | null; testbed?: Partial<NonNullable<Settings['testbed']>> | null }) | null;
+  const s = raw as (Omit<Partial<Settings>, 'alerts' | 'schedule' | 'baseline' | 'agent' | 'testbed' | 'box'> & { alerts?: Partial<Settings['alerts']>; schedule?: Partial<Settings['schedule']>; baseline?: Partial<Settings['baseline']>; agent?: Partial<NonNullable<Settings['agent']>> | null; testbed?: Partial<NonNullable<Settings['testbed']>> | null; box?: Partial<NonNullable<Settings['box']>> | null }) | null;
   if (!s || typeof s !== 'object') throw new Error('settings: not an object');
 
   if (typeof s.who?.login !== 'string' || !s.who.login) errors.push('who.login: required');
@@ -207,10 +265,11 @@ export function parseSettings(raw: unknown): Settings {
 
   const agentRepos = agentRepoList(agent, typeof s.who?.login === 'string' ? s.who.login : '', errors);
   const testbed = testbedOf(s.testbed ?? null, agentRepos, repos, agents as AgentRule[], errors);
+  const box = boxOf(s.box, errors);
   if (agent === null && s.testbed) errors.push('testbed: needs the "agent" section');
 
   if (errors.length) throw new Error(`settings:\n  ${errors.join('\n  ')}`);
-  return { who: { login: s.who!.login, teams, agents }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat }, schedule: { tickSeconds }, baseline: { windowDays }, agent: agent === null ? null : { appConfig: expand(agent.appConfig as string), repo: agent.repo as string, repos: agentRepos, branchPrefix: agent.branchPrefix ?? 'agent/' }, testbed };
+  return { who: { login: s.who!.login, teams, agents }, state: { dir: expand(dir as string) }, watch: { repos: repos!, pollMinutes: poll, dayHours: hours, stalledHours }, alerts: { idleMinutes, chat }, schedule: { tickSeconds }, baseline: { windowDays }, agent: agent === null ? null : { appConfig: expand(agent.appConfig as string), repo: agent.repo as string, repos: agentRepos, branchPrefix: agent.branchPrefix ?? 'agent/' }, testbed, box };
 }
 
 export function loadSettings(path = defaultPath()): Settings {

@@ -47,7 +47,7 @@ Decisions made while settling the brief are in the plan's decision log.
 | R10 | 6 | Push PRs for approval: pick reviewers | RFC 2.3, 5.1; plan step 5 |
 | R11 | 6 | Push PRs for approval: agent fix-ups | RFC 2.3, 5.1, 5.6 `fix …`, 5.8; plan step 8 |
 | R12 | 7 | Help review PRs for the team | RFC 2.4, 4 (`review-swarm`), 5.1, 5.4 `review_requested`, 5.8; plan step 7 |
-| R13 | 7 | Help review PRs for other teams | RFC 2.4, 5.8 (code the owner did not write), 9.1 (open); plan step 7; plan decision log (one public repo, read-only) |
+| R13 | 7 | Help review PRs for other teams | RFC 2.4, 5.8 (code the owner did not write), 9.1 (open); plan step 6b (the box), step 7; plan decision log (one public repo, read-only) |
 | R14 | 8 | Build on the home machine first | RFC opening paragraph; plan decision log; plan step 12 (work comes last) |
 | R15 | 8 | Tokens on the subscription are fine at home | plan decision log; the cost log still runs (RFC 4, 5.5, 5.7 `caps`; plan step 4) |
 | R16 | 9 | Alerts: Mac notification, file, Slack when away | RFC 5.4 (default alert), 5.5, 5.7 `alerts`, 9.2 and 9.8 (answered); plan step 2 |

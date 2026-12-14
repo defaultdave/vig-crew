@@ -193,6 +193,35 @@ Everything is on branches `<branchPrefix>testbed-<case>-<n>` and in files under 
 | `conflict` | mine | automatic | two branches add one file differently and the PR goes from one into the other: a conflict |
 | `changes-requested` | mine | assisted | the App requests changes on a PR you opened, given with `--pr`. The App cannot open a PR as you, and cannot dismiss its review, so you do both ends |
 
+### The box
+
+The box runs code from a PR you did not write: a dedicated Colima VM (profile `vig-box`, never `default`, never Docker Desktop) used for nothing else, with one container per run and no network. The runner calls `colima` and `docker` by absolute path (settings `box.colima`, `box.docker`), aims every `docker` call at the VM's own socket, and starts from an empty environment and a Docker config with no credential helpers.
+
+Set up once (Colima and Lima through Homebrew; the VM mounts only its work folder, `box.workDir`, and nothing from your home):
+
+    mkdir -p ~/vig-box-work
+    colima start --profile vig-box --cpu 2 --memory 4 --disk 30 --vm-type vz --arch aarch64 --runtime docker --activate=false --mount ~/vig-box-work:w --mount-type virtiofs
+    npm run box -- build
+
+Add the `box` section of `settings.example.json` to your settings (every key has a default). Then:
+
+    npm run box -- status      preflight: pinned Colima version, VM up and the box VM, free disk, image built
+    npm run box -- probe       the probe, on its own: every route out must be blocked
+    npm run box -- trap        the trap test: a fixture PR whose `package.json` scripts and test file try every route
+    npm run box -- control     the positive control: a route left open on purpose must end as "could not run"
+    npm run box -- kill        a killed run (SIGTERM, then SIGKILL of the runner) whose code freezes every process it can signal leaves no container
+    npm run box -- overlap     a second run's sweep leaves a run in flight alone
+    npm run box -- chromium    Chromium with its own sandbox on renders a page; the PNG must pass the evidence check
+    npm run box -- sweep       removes the containers and volumes of runs that are no longer alive (a run whose heartbeat is fresh is skipped)
+
+Each container runs `--network none`, `--cap-drop ALL`, `no-new-privileges`, as the image's non-root user, with a read-only root (tmpfs for `/tmp`, home and `/work`), pid, memory and CPU limits, `--shm-size` (never `--ipc=host`) and a wall-clock limit that `timeout -s KILL` also holds inside. Two host folders are mounted, both under `box.workDir`: `in` into the run, read-only, and `out` read-write into the evidence holder only (a trusted container with no network, never the run), which is where the export lands. The run's stdout is not logged by Docker (`--log-driver none`), and the runner keeps only the first 1 MB of it. `/out` is a 64 MB tmpfs volume in the VM, so code that writes for the whole wall clock stops at the cap and never reaches the host disk. After the container is removed and confirmed gone, a second container with no network (the box's own `export.mjs`) copies plain files out of the volume into the run's `out` folder, and only then does the host check them. Code comes in as a `git archive` tarball; a submodule, LFS content, `export-subst`, or a changed `export-ignore` line in any `.gitattributes` of the tree ends the run as "could not run". The probe runs inside the box before every run, and a run whose probe finds a route open ends as "could not run" before the code is unpacked. Evidence comes out as files the host checks: name, first bytes, no symlinks, 10 MB each, 50 files at most, and the host reads them only through that check, opened without following a link. What the files show is still untrusted text.
+
+What ends a run that the code fights: a reaper started inside the VM (not the host, not the container) removes the container and its volume at the wall clock plus a grace period, or ten seconds after the runner stops touching its heartbeat file, so a killed runner or a stopped `launchd` job cannot leave one behind. The reaper does not stop at one try: it removes, then asks Docker until the containers and the volume are confirmed gone. The in-container `timeout` and the stdin watcher are only conveniences, since the code runs as the same user and can signal them. A run killed with SIGKILL is told apart: at the wall clock it is "timed out", over the memory limit or killed early it is "could not run" with that reason. The positive control passes only when the probe itself ran, saw a network check open and ended the run, so a run that never started shows nothing. A run's cleanup touches only its own container and volume; a sweep skips any run whose heartbeat is fresh, so two runs can overlap.
+
+Chromium's sandbox needs user namespaces and `chroot`, which Docker's default seccomp profile refuses with every capability dropped. The box therefore has `src/box/image/seccomp.json`: Playwright's published profile plus `chroot`, with `io_uring_*` taken out. It is wider than Docker's default (it allows user namespaces), so it is passed only to a run that starts Chromium (`seccomp: SECCOMP`, which also sets `VIG_BOX_CHROMIUM=1`). The probe, the traps and every other run get Docker's default profile, and the probe checks that `unshare -U` fails there. It is used instead of `--no-sandbox`. The image is the Playwright arm64 image pinned by digest in `src/box/image/Dockerfile`; bump the digest and tag together and run `probe`, `trap`, `control` and `chromium` again.
+
+If a trap gets out, or the positive control runs, stop: nothing from a PR you did not write runs anywhere.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
