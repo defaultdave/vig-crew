@@ -14,8 +14,8 @@ import type { Settings } from '../settings.ts';
 import { waiting } from '../poll/events.ts';
 import { requestsFor } from '../poll/observe.ts';
 import type { NotifyState } from '../poll/state.ts';
-import type { PollEvent, PollState, PrSnapshot, RunRecord } from '../poll/types.ts';
-import { LABEL, plain, subject } from './alerts.ts';
+import type { EventType, PollEvent, PollState, PrSnapshot, RunRecord } from '../poll/types.ts';
+import { LABEL, plain } from './alerts.ts';
 
 /** Everything the desk is drawn from. */
 export type DeskInput = {
@@ -70,8 +70,6 @@ const link = (text: string, url: string | null): string => {
   return safe ? `[${escapeMd(text)}](${safe})` : escapeMd(text);
 };
 
-const prLink = (pr: PrSnapshot): string => link(`${pr.repo}#${pr.number} ${pr.title}`, pr.url);
-
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /**
@@ -85,51 +83,100 @@ function unanswered(pr: PrSnapshot, me: Settings['who']): PrSnapshot['comments']
   return said.filter((x) => !same(x.author, me.login) && x.at > answered).sort((a, b) => a.at.localeCompare(b.at));
 }
 
-const commentLine = (pr: PrSnapshot, said: PrSnapshot['comments']): string => {
-  const by = [...new Set(said.map((c) => c.author))].map(escapeMd).join(', ');
-  const bots = said.every((c) => c.bot) ? ', bots only' : '';
-  return `${LABEL.review_comment}: ${link(`${pr.repo}#${pr.number} ${pr.title}`, said.at(-1)?.url ?? pr.url)} (${by}${bots})`;
+/** One line of the desk: a PR or event, with the facts a screen needs to draw it. */
+export type DeskItem = {
+  /** The event or to-do kind, e.g. `ci_failed`, `merged`. */
+  kind: EventType;
+  /** The owner-facing name of the kind. */
+  label: string;
+  repo: string;
+  number: number | null;
+  /** The PR title with control characters removed; plain text, never markup. */
+  title: string;
+  url: string | null;
+  /** When it happened, for done items; `null` for to-do items. */
+  at: string | null;
+  /** For a stall: when it started waiting. */
+  since?: string;
+  /** For new comments: who wrote them, and whether every one is a bot. */
+  by?: string[];
+  botsOnly?: boolean;
 };
 
-/** What stands on one open PR, as to-do lines. */
-function todoOf(pr: PrSnapshot, me: Settings['who']): string[] {
-  if (pr.role === 'requested') return requestsFor(pr, me).length > 0 ? [`${LABEL.review_requested}: ${prLink(pr)}`] : [];
+/** One thing that did not run, from the poll or from a notification channel. */
+export type DeskNotRun = {
+  kind: 'outage' | 'channel' | 'away';
+  /** `poll`, a repo, `Mac notification`, `Chat` or `Away check`. */
+  what: string;
+  message: string;
+  since: string;
+  /** Messages a channel could not send yet. */
+  unsent?: number;
+};
+
+/** The facts under the detail heading. */
+export type DeskDetail = {
+  didNotRun: DeskNotRun[];
+  schedule: { at: string; message: string }[];
+  fallbacks: string[];
+  cost: string;
+  lastGoodPoll: string | null;
+  lastPoll: { at: string; ok: boolean; reason: string | null } | null;
+};
+
+/** What the desk says, as data. `desk.md` and `desk.json` are both drawn from it, so they cannot drift. */
+export type DeskModel = {
+  /** When the desk was drawn (ISO). */
+  drawnAt: string;
+  /** Where the done list starts (ISO). */
+  doneSince: string;
+  done: DeskItem[];
+  todo: DeskItem[];
+  decisions: DeskItem[];
+  detail: DeskDetail;
+};
+
+const itemOf = (pr: PrSnapshot, kind: EventType, more: Partial<DeskItem> = {}): DeskItem => ({ kind, label: LABEL[kind], repo: pr.repo, number: pr.number, title: plain(pr.title), url: pr.url, at: null, ...more });
+
+/** What stands on one open PR, as to-do items. */
+function todoOf(pr: PrSnapshot, me: Settings['who']): DeskItem[] {
+  if (pr.role === 'requested') return requestsFor(pr, me).length > 0 ? [itemOf(pr, 'review_requested')] : [];
   // An agent's PR that asks for the owner's review is the owner's, and the request is still what to act on.
-  const lines: string[] = pr.role === 'mine' && !same(pr.author, me.login) && requestsFor(pr, me).length > 0 ? [`${LABEL.review_requested}: ${prLink(pr)}`] : [];
-  if (pr.ci.state === 'failure') lines.push(`${LABEL.ci_failed}: ${prLink(pr)}`);
-  if (pr.decision === 'changes_requested') lines.push(`${LABEL.changes_requested}: ${prLink(pr)}`);
-  if (pr.mergeable === 'conflicting') lines.push(`${LABEL.conflict}: ${prLink(pr)}`);
+  const items: DeskItem[] = pr.role === 'mine' && !same(pr.author, me.login) && requestsFor(pr, me).length > 0 ? [itemOf(pr, 'review_requested')] : [];
+  if (pr.ci.state === 'failure') items.push(itemOf(pr, 'ci_failed'));
+  if (pr.decision === 'changes_requested') items.push(itemOf(pr, 'changes_requested'));
+  if (pr.mergeable === 'conflicting') items.push(itemOf(pr, 'conflict'));
   // A stall stands while nothing has happened since it fired.
-  if (pr.stalledAt !== null && pr.stalledAt === pr.updatedAt && waiting(pr)) lines.push(`${LABEL.stalled} since ${local(pr.stalledAt)}: ${prLink(pr)}`);
+  if (pr.stalledAt !== null && pr.stalledAt === pr.updatedAt && waiting(pr)) items.push(itemOf(pr, 'stalled', { since: pr.stalledAt }));
   const said = unanswered(pr, me);
-  if (said.length > 0) lines.push(commentLine(pr, said));
-  return lines;
+  if (said.length > 0) items.push(itemOf(pr, 'review_comment', { url: said.at(-1)?.url ?? pr.url, by: [...new Set(said.map((c) => c.author))], botsOnly: said.every((c) => c.bot) }));
+  return items;
 }
 
-const eventLine = (e: PollEvent): string => `${LABEL[e.type]}: ${link(subject(e), e.url)} (${local(e.at)})`;
+const doneItem = (e: PollEvent): DeskItem => ({ kind: e.type, label: LABEL[e.type], repo: e.repo, number: e.number, title: plain(e.title ?? ''), url: e.url, at: e.at });
 
-const section = (title: string, lines: string[], empty: string): string => `## ${title}\n\n${(lines.length > 0 ? lines : [empty]).map((l) => `- ${l}`).join('\n')}\n`;
+/** The PR (`repo#number title`) an item is about, as one run of plain text. */
+export const itemText = (i: DeskItem): string => `${i.repo}#${i.number ?? '?'} ${i.title}`.trim();
 
-/** The `did not run` lines: open outages from the poll, and a notification that failed. */
-function notRun(input: DeskInput): string[] {
-  const lines = Object.entries(input.poll.outages)
+/** The `did not run` entries: open outages from the poll, and a notification that failed. */
+function notRun(input: DeskInput): DeskNotRun[] {
+  const items: DeskNotRun[] = Object.entries(input.poll.outages)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([scope, o]) => `${scope === '*' ? 'poll' : escapeMd(scope)}: ${o.reason}, since ${local(o.since)} ([log](events.jsonl))`);
-  for (const [name, channel] of [['Mac notification', input.notify.mac], ['Chat', input.notify.chat]] as const) {
+    .map(([scope, o]) => ({ kind: 'outage', what: scope === '*' ? 'poll' : scope, message: o.reason, since: o.since }));
+  for (const [what, channel] of [['Mac notification', input.notify.mac], ['Chat', input.notify.chat]] as const) {
     const f = channel.failure;
-    const unsent = channel.unsent.length;
-    if (f) lines.push(`${name}: ${escapeMd(f.message)}, since ${local(f.since)}${unsent > 0 ? `; ${unsent} not sent yet, tried again next run` : ''}`);
+    if (f) items.push({ kind: 'channel', what, message: f.message, since: f.since, unsent: channel.unsent.length });
   }
   const check = input.notify.awayCheck;
-  if (check) lines.push(`Away check: ${escapeMd(check.message)}, since ${local(check.since)}; chat was sent anyway`);
-  return lines;
+  if (check) items.push({ kind: 'away', what: 'Away check', message: check.message, since: check.since });
+  return items;
 }
 
 /**
- * Draws the desk.
- * @returns the whole of `desk.md`
+ * Builds what the desk says. Pure: `renderDesk` and `desk.json` both come from this.
+ * @returns the desk as data
  */
-export function renderDesk(input: DeskInput): string {
+export function buildDesk(input: DeskInput): DeskModel {
   const since = doneSince(input.now, input.settings.watch.dayHours);
   const recent = input.events.filter((e) => Date.parse(e.at) >= since.getTime()).sort((a, b) => b.at.localeCompare(a.at));
   const watched = new Set(input.settings.watch.repos);
@@ -137,29 +184,73 @@ export function renderDesk(input: DeskInput): string {
     .filter((s) => s.state === 'open' && watched.has(s.repo))
     .sort((a, b) => a.repo.localeCompare(b.repo) || a.number - b.number);
 
-  const done = recent.filter((e) => DONE_KINDS.has(e.type)).map(eventLine);
-  const todo = open.flatMap((pr) => todoOf(pr, input.settings.who));
-
   const polls = input.runs.filter((r) => r.lane === 'poll');
   const lastGood = polls.filter((r) => r.result === 'ok').at(-1);
   const last = polls.at(-1);
-  const notRunLines = notRun(input);
   // What the schedule recorded since done began: missed windows, a held or broken lock, a step past its limit.
   const schedule = input.runs.filter((r) => r.lane === 'schedule' && Date.parse(r.at) >= since.getTime());
-  const scheduleLines = schedule.map((r) => `${local(r.at)}: ${r.reason === 'missed_window' && r.since ? `missed window, no poll from ${local(r.since)}` : escapeMd(r.message ?? r.reason ?? 'unknown')}`);
 
+  return {
+    drawnAt: input.now.toISOString(),
+    doneSince: since.toISOString(),
+    done: recent.filter((e) => DONE_KINDS.has(e.type)).map(doneItem),
+    todo: open.flatMap((pr) => todoOf(pr, input.settings.who)),
+    decisions: [],
+    detail: {
+      didNotRun: notRun(input),
+      schedule: schedule.map((r) => ({ at: r.at, message: r.reason === 'missed_window' && r.since ? `missed window, no poll from ${local(r.since)}` : (r.message ?? r.reason ?? 'unknown') })),
+      fallbacks: [],
+      cost: 'no model calls',
+      lastGoodPoll: lastGood?.at ?? null,
+      lastPoll: last ? { at: last.at, ok: last.result === 'ok', reason: last.result === 'ok' ? null : (last.reason ?? 'unknown') } : null,
+    },
+  };
+}
+
+const itemLine = (i: DeskItem): string => {
+  const head = i.since ? `${i.label} since ${local(i.since)}` : i.label;
+  const tail = i.by ? ` (${i.by.map(escapeMd).join(', ')}${i.botsOnly ? ', bots only' : ''})` : i.at ? ` (${local(i.at)})` : '';
+  return `${head}: ${link(itemText(i), i.url)}${tail}`;
+};
+
+const section = (title: string, lines: string[], empty: string): string => `## ${title}\n\n${(lines.length > 0 ? lines : [empty]).map((l) => `- ${l}`).join('\n')}\n`;
+
+const notRunLine = (n: DeskNotRun): string => {
+  if (n.kind === 'outage') return `${n.what === 'poll' ? 'poll' : escapeMd(n.what)}: ${n.message}, since ${local(n.since)} ([log](events.jsonl))`;
+  if (n.kind === 'away') return `${n.what}: ${escapeMd(n.message)}, since ${local(n.since)}; chat was sent anyway`;
+  const unsent = n.unsent ?? 0;
+  return `${n.what}: ${escapeMd(n.message)}, since ${local(n.since)}${unsent > 0 ? `; ${unsent} not sent yet, tried again next run` : ''}`;
+};
+
+/**
+ * Draws a desk model as Markdown.
+ * @returns the whole of `desk.md`
+ */
+export function renderDeskModel(m: DeskModel): string {
+  const d = m.detail;
+  const notRunLines = d.didNotRun.map(notRunLine);
+  const scheduleLines = d.schedule.map((s) => `${local(s.at)}: ${escapeMd(s.message)}`);
+  const last = d.lastPoll;
   return [
-    `# Desk\n\nDrawn ${local(input.now)}. Done counts from ${local(since)}.\n`,
-    section('Done', done, `Nothing since ${local(since)}.`),
-    section('To do', todo, 'Nothing waiting.'),
-    section('Decisions', [], 'None.'),
+    `# Desk\n\nDrawn ${local(m.drawnAt)}. Done counts from ${local(m.doneSince)}.\n`,
+    section('Done', m.done.map(itemLine), `Nothing since ${local(m.doneSince)}.`),
+    section('To do', m.todo.map(itemLine), 'Nothing waiting.'),
+    section('Decisions', m.decisions.map(itemLine), 'None.'),
     '## Detail\n',
     `- Did not run:${notRunLines.length > 0 ? '' : ' nothing'}${notRunLines.map((l) => `\n  - ${l}`).join('')}`,
     `- Schedule:${scheduleLines.length > 0 ? '' : ' nothing missed'}${scheduleLines.map((l) => `\n  - ${l}`).join('')}`,
-    '- Fallbacks: none',
-    '- Cost: no model calls',
-    `- Last good poll: ${lastGood ? local(lastGood.at) : 'never'}`,
-    `- Last poll: ${last ? `${local(last.at)}, ${last.result === 'ok' ? 'ok' : `could not run (${last.reason ?? 'unknown'})`} ([log](runs.jsonl))` : 'never'}`,
+    `- Fallbacks: ${d.fallbacks.length > 0 ? d.fallbacks.join(', ') : 'none'}`,
+    `- Cost: ${d.cost}`,
+    `- Last good poll: ${d.lastGoodPoll ? local(d.lastGoodPoll) : 'never'}`,
+    `- Last poll: ${last ? `${local(last.at)}, ${last.ok ? 'ok' : `could not run (${last.reason ?? 'unknown'})`} ([log](runs.jsonl))` : 'never'}`,
     '',
   ].join('\n');
+}
+
+/**
+ * Draws the desk.
+ * @returns the whole of `desk.md`
+ */
+export function renderDesk(input: DeskInput): string {
+  return renderDeskModel(buildDesk(input));
 }

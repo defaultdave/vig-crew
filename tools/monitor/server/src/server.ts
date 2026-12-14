@@ -8,7 +8,7 @@
 //   GET /api/runs              run summaries, newest activity first
 //   GET /api/runs/:id          one run: summary, folded state, per-unit states, every event
 //   GET /api/verdict?path=…    a verdict file named by an event's verdict_ref
-//   GET /ws                    WebSocket: hello, then one message per event
+//   GET /ws                    WebSocket: hello, the desk, then one message per event or desk change
 //   GET /, /ui/*, /shared/*    the dashboard and its shared code
 
 import fs from 'node:fs';
@@ -17,6 +17,7 @@ import path from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { isVerdictPath, redact } from '../../emit/lib.mjs';
 import { HOST, TOOL_DIR, type ServerConfig } from './config.ts';
+import { watchDesk, type DeskState, type DeskWatcher } from './desk.ts';
 import { BASE_HEADERS, allowedHost, allowedOrigin, sendError, sendFile, sendJson, staticPath } from './http.ts';
 import { asEvent, createStore, type Store } from './runs.ts';
 import { createTailer, type Tailer } from './tail.ts';
@@ -29,7 +30,8 @@ export type ServerMessage =
   | { type: 'hello'; v: 1; config: PublicConfig; runs: ReturnType<Store['list']> }
   | { type: 'event'; event: unknown; run: ReturnType<Store['summary']> }
   | { type: 'run_reset'; run_id: string }
-  | { type: 'run_evicted'; run_id: string };
+  | { type: 'run_evicted'; run_id: string }
+  | ({ type: 'desk' } & DeskState);
 
 interface PublicConfig {
   alerts: ServerConfig['alerts'];
@@ -53,6 +55,7 @@ export interface RunningServer {
   port: number;
   store: Store;
   tailer: Tailer;
+  desk: DeskWatcher;
   close(): Promise<void>;
 }
 
@@ -107,6 +110,8 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     for (const runId of store.resetFile(file)) broadcast({ type: 'run_reset', run_id: runId });
   };
   tailer = createTailer(config.eventsDir, config.maxRuns, { onLines, onReset }, { poll: opts.poll });
+
+  const desk = watchDesk(config.stateDir, (state) => broadcast({ type: 'desk', ...state }), { poll: opts.poll });
 
   let watcher: { roots(): string[]; close(): void } | null = null;
   if (opts.watcher !== false) {
@@ -211,6 +216,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
       });
       // The stream is one-way; anything a client sends is ignored.
       ws.send(JSON.stringify({ type: 'hello', v: 1, config: publicConfig(), runs: store.list() } satisfies ServerMessage));
+      ws.send(JSON.stringify({ type: 'desk', ...desk.current() } satisfies ServerMessage));
     });
   });
 
@@ -227,7 +233,9 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     port,
     store,
     tailer,
+    desk,
     async close() {
+      desk.close();
       watcher?.close();
       tailer?.close();
       for (const ws of clients) ws.terminate();

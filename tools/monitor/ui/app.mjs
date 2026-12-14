@@ -15,6 +15,7 @@ import { computeRunAlerts } from './alerts.mjs';
 import { QUIET_ICON, STATUS_ICON, fmtClock, fmtDuration, fmtPct, fmtTokens, nodeSubline, statusText } from './format.mjs';
 import { cardModel, followTarget, groupRuns, initialRun, limits, statusAt } from './office.mjs';
 import { unitRows } from './units.mjs';
+import { deskView } from './desk.mjs';
 import { agentNames, edgeEnds, eventText, needsName } from './names.mjs';
 
 /**
@@ -253,6 +254,8 @@ function onLiveEvent(ev) {
   if (app.cursor === null && ev.type === 'handoff') pulse(ev);
 }
 
+renderDesk(null);
+
 function connect() {
   const conn = $('conn');
   const ws = new WebSocket(`ws://${location.host}/ws`);
@@ -278,6 +281,8 @@ function connect() {
       render();
     } else if (msg.type === 'run_reset') {
       if (msg.run_id === app.runId) void loadRun(msg.run_id);
+    } else if (msg.type === 'desk') {
+      renderDesk(msg);
     } else if (msg.type === 'run_evicted') {
       app.runs.delete(msg.run_id);
       render();
@@ -289,6 +294,43 @@ function connect() {
     setTimeout(connect, app.retryMs);
     app.retryMs = Math.min(app.retryMs * 2, 10_000);
   };
+}
+
+// ------------------------------------------------------------------ desk
+
+/**
+ * Draws the desk panel. Every string goes in as text; a link is made only from an address `safeHref` allowed.
+ * @param {import('./desk.mjs').DeskState | null} state
+ */
+function renderDesk(state) {
+  const v = deskView(state);
+  const body = $('desk-body');
+  body.hidden = !v.available;
+  $('desk-when').textContent = v.available ? `drawn ${fmtClock(v.drawnAt)}` : '';
+  if (!v.available) {
+    $('desk-state').textContent = v.message;
+    return;
+  }
+  $('desk-state').textContent = v.quiet ? 'Nothing waiting.' : '';
+  $('desk-state').className = v.quiet ? 'desk-quiet' : 'muted';
+  for (const [id, rows] of /** @type {const} */ ([['todo', v.todo], ['decisions', v.decisions]])) {
+    $(`desk-${id}-n`).textContent = String(rows.length);
+    $(`desk-${id}-h`).hidden = rows.length === 0;
+    const ul = $(`desk-${id}`);
+    ul.hidden = rows.length === 0;
+    ul.replaceChildren(
+      ...rows.map((r) => {
+        const li = html('li', { class: 'desk-item' });
+        li.append(html('span', { class: 'desk-kind' }, r.label));
+        if (r.href) li.append(html('a', { href: r.href, rel: 'noopener noreferrer', target: '_blank' }, r.text));
+        else li.append(document.createTextNode(r.text));
+        li.append(document.createTextNode(r.detail));
+        return li;
+      }),
+    );
+  }
+  const notRun = v.notRun.length ? ` · did not run: ${v.notRun.join('; ')}` : '';
+  $('desk-foot').textContent = `${v.doneCount} done since ${fmtClock(state && state.available ? state.desk.doneSince : v.drawnAt)} · last good poll ${v.lastGoodPoll ? fmtClock(v.lastGoodPoll) : 'never'}${notRun}`;
 }
 
 // ------------------------------------------------------------------ header

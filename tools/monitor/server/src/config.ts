@@ -27,6 +27,8 @@ export interface ServerConfig {
   /** An open run with no event for this long reads as ended (quiet). Never below idleMinutes. */
   endAfterMinutes: number;
   eventsDir: string;
+  /** The state folder (`VIG_CREW_STATE`, else `~/vig-crew-state`): where `desk.json` is. */
+  stateDir: string;
   alerts: AlertConfig;
 }
 
@@ -59,12 +61,14 @@ export function loadServerConfig(file = path.join(TOOL_DIR, 'config.json'), env 
   const server = raw.server ?? {};
   const envPort = env.VIG_CREW_MONITOR_PORT === undefined ? undefined : Number(env.VIG_CREW_MONITOR_PORT);
   const idleMinutes = positiveInt(server.idleMinutes, DEFAULTS.idleMinutes);
+  const stateDir = env.VIG_CREW_STATE || path.join(os.homedir(), 'vig-crew-state');
   return {
     port: envPort !== undefined && Number.isInteger(envPort) && envPort >= 0 ? envPort : positiveInt(server.port, DEFAULTS.port),
     maxRuns: positiveInt(server.maxRuns, DEFAULTS.maxRuns),
     idleMinutes,
     endAfterMinutes: Math.max(positiveInt(server.endAfterMinutes, DEFAULTS.endAfterMinutes), idleMinutes),
-    eventsDir: env.VIG_CREW_EVENTS || path.join(env.VIG_CREW_STATE || path.join(os.homedir(), 'vig-crew-state'), 'monitor-events'),
+    eventsDir: env.VIG_CREW_EVENTS || path.join(stateDir, 'monitor-events'),
+    stateDir,
     alerts: { ...DEFAULTS.alerts, ...(raw.alerts ?? {}) },
   };
 }

@@ -57,6 +57,9 @@ test('the first run alerts nothing, a new event alerts once, and the desk is dra
   assert.deepEqual(h.sent, [{ title: 'vig-crew: 1 alert', body: body('Approved') }]);
   assert.deepEqual(h.handledAtSend, [['old', 'a', 'm', 'b']], 'the ids were on disk before the notification went');
   assert.match(h.desk(), /^# Desk/);
+  const json = JSON.parse(readFileSync(join(h.stateDir, 'desk.json'), 'utf8')) as { drawnAt: string; done: { kind: string }[] };
+  assert.equal(json.drawnAt, '2026-01-05T10:00:00.000Z');
+  assert.deepEqual(json.done.map((i) => i.kind).sort(), ['approved', 'merged'], 'desk.json is written beside desk.md with the same done items');
 });
 
 test('a send that fails is on the desk, and goes again with the next until one gets through', async () => {

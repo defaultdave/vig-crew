@@ -11,11 +11,11 @@
  * with that channel's next send until one gets through. Chat owes nothing once the owner is back.
  */
 import type { Settings } from '../settings.ts';
-import { readEvents, readNotifyState, readPollState, readRuns, readSnapshots, writeDesk, writeNotifyState } from '../poll/state.ts';
+import { readEvents, readNotifyState, readPollState, readRuns, readSnapshots, writeDesk, writeDeskJson, writeNotifyState } from '../poll/state.ts';
 import type { ChannelState, NotifyState } from '../poll/state.ts';
 import type { PollEvent } from '../poll/types.ts';
 import { notification, owed, planAlerts } from './alerts.ts';
-import { renderDesk } from './desk.ts';
+import { buildDesk, renderDeskModel } from './desk.ts';
 import type { Note, Notifier } from './mac.ts';
 import type { ChatSender } from './slack.ts';
 
@@ -102,6 +102,8 @@ export async function runNotify(deps: NotifyDeps): Promise<NotifyResult> {
   save();
 
   const snapshots = deps.settings.watch.repos.flatMap((repo) => readSnapshots(deps.stateDir, repo));
-  writeDesk(deps.stateDir, renderDesk({ now, settings: deps.settings, snapshots, events, runs: readRuns(deps.stateDir), poll: readPollState(deps.stateDir), notify: state }));
+  const desk = buildDesk({ now, settings: deps.settings, snapshots, events, runs: readRuns(deps.stateDir), poll: readPollState(deps.stateDir), notify: state });
+  writeDesk(deps.stateDir, renderDeskModel(desk));
+  writeDeskJson(deps.stateDir, `${JSON.stringify(desk, null, 2)}\n`);
   return { alerted: mac.sent, chatted, baseline: before === null, failures };
 }
