@@ -5,8 +5,9 @@
 //   stuck     an agent working with no event of its own for stuckMinutes,
 //             or blocked (waiting on you) for stuckMinutes
 //   rejects   an agent rejected rejectRepeat or more times in this run
-//   cache     an agent instance's latest cache hit rate is below cacheHitFloor
-//             and it has an earlier measured call (first calls never alert)
+//   cache     an agent instance's cache hit rate is below cacheHitFloor: a
+//             subagent's one whole-run total, or the orchestrator's latest turn
+//             once it has an earlier one (its first turn never alerts)
 //   error     an agent's turn failed
 //
 // computeRunAlerts applies them per unit (see foldUnits), so two seniors in
