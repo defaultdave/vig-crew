@@ -4,6 +4,7 @@ import { MAX_TRIES, runSetup } from './setup.ts';
 import type { SetupIO } from './setup.ts';
 import { QUESTIONS } from './questions.ts';
 import type { Draft } from './questions.ts';
+import { parseSettings, publishRoute } from '../settings.ts';
 import type { Settings } from '../settings.ts';
 
 const FILE: Draft = { who: { login: 'me' }, watch: { repos: ['o/r'] } };
@@ -95,4 +96,14 @@ test('a login changed after agents were written is caught at Enter on the agents
   assert.equal(await h.run(start), 'written');
   assert.match(h.said.join('\n'), /me\/app: not owned by me2/);
   assert.deepEqual((JSON.parse(h.written[0] ?? '{}') as { who: { agents: unknown } }).who.agents, [{ login: 'bot', repos: ['me2/app'] }]);
+});
+
+test('a fresh setup with nothing about agents, box or testbed writes settings that load with all three off and every repo on the owner route', async () => {
+  const answers = QUESTIONS.map((q) => (q.prompt.startsWith('Repos') ? 'o/r' : q.prompt.startsWith('Your GitHub') ? 'me' : q.prompt.startsWith('Coding agents') ? 'none' : ''));
+  const h = harness([...answers, '', 'n'], {});
+  assert.equal(await h.run({}), 'written');
+  const saved = JSON.parse(h.written[0] ?? '{}');
+  assert.equal('agent' in saved || 'box' in saved || 'testbed' in saved, false);
+  const loaded = parseSettings(saved);
+  assert.deepEqual([loaded.agent, loaded.box, loaded.testbed, publishRoute(loaded, 'o/r')], [null, null, null, 'owner']);
 });
