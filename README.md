@@ -217,6 +217,15 @@ Everything is on branches `<branchPrefix>testbed-<case>-<n>` and in files under 
 | `conflict` | mine | automatic | two branches add one file differently and the PR goes from one into the other: a conflict |
 | `changes-requested` | mine | assisted | the App requests changes on a PR you opened, given with `--pr`. The App cannot open a PR as you, and cannot dismiss its review, so you do both ends |
 
+#### Scenarios
+
+    npm run testbed -- play day [--fast] [--pr <your PR number>]
+    npm run testbed -- check day <run> [--pr <your PR number>]
+
+`play` runs a script of timed steps across both repos, as a working day brings them: a PR from someone else asking for your review, an agent PR of yours that asks for you and is then left quiet, a comment, a push that fails the format check and one that fixes it, a conflict, changes requested on your own PR (only with `--pr`), and a close. Real time spreads the steps over about three hours; `--fast` over ten minutes (turn on the monitor's fast poll first). After each step it prints what the desk, the Mac notification and chat should show; chat only sends while you are away, so lock the Mac or leave it idle during a real-time run to see it. `check` reads the poll's event log and prints `seen`, `missing`, `not due` (stalled, before `watch.stalledHours` have passed) or `skipped` for each expected event, and exits 1 if anything due is missing. Everything is on branches `<branchPrefix>testbed-day-<run>-<part>`, so `down` cleans up.
+
+The App opens, pushes (never forced), comments, requests changes on a PR it did not open, and closes its own PRs. It never approves and never merges, so a scenario cannot raise `approved` or `merged`, and its comments are a bot's, which go to the desk only.
+
 ### The box
 
 The box runs code from a PR you did not write: a dedicated Colima VM (profile `vig-box`, never `default`, never Docker Desktop) used for nothing else, with one container per run and no network. The runner calls `colima` and `docker` by absolute path (settings `box.colima`, `box.docker`), aims every `docker` call at the VM's own socket, and starts from an empty environment and a Docker config with no credential helpers.
