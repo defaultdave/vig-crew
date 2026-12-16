@@ -11,6 +11,7 @@ import { ForeignJobError, currentLabel, installJob, jobFor, uninstallJob } from 
 import { plist } from './launchd.ts';
 import { HANDED_LOCK } from './lock.ts';
 import { runTick } from './tick.ts';
+import { sleptSince } from '../sleep.ts';
 import type { StepRunner } from './tick.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -23,8 +24,13 @@ const CLI = { poll: join(here, '..', 'poll', 'cli.ts'), notify: join(here, '..',
 const runStep =
   (settingsPath: string, stateDir: string): StepRunner =>
   (step, limitMs) => {
+    const started = Date.now();
     const r = spawnSync(process.execPath, [CLI[step], '--settings', settingsPath, '--state', stateDir], { encoding: 'utf8', timeout: limitMs, killSignal: 'SIGKILL', env: { ...process.env, [HANDED_LOCK]: String(process.pid) } });
     if ((r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') {
+      if (sleptSince(started)) {
+        console.error(`${new Date().toISOString()} ${step}: stopped at its time limit after the Mac slept`);
+        return 'slept';
+      }
       console.error(`${new Date().toISOString()} ${step}: passed its time limit and was stopped`);
       return 'timed_out';
     }

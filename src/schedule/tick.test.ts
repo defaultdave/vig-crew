@@ -44,13 +44,19 @@ test('a gap longer than twice the interval is recorded once, as a missed window 
   assert.equal((await harness(9).tick()).missed, false);
 });
 
-test('a step past its time limit is recorded as could not run', async () => {
-  const poll = harness(null, { poll: 'timed_out' });
-  await poll.tick();
-  assert.deepEqual(poll.lines().map((l) => [l.lane, l.reason]), [['poll', 'time_limit']]);
-  const notify = harness(2, { notify: 'timed_out' });
-  await notify.tick();
-  assert.deepEqual(notify.lines().slice(1).map((l) => [l.lane, l.reason, l.message]), [['schedule', 'time_limit', 'notify passed its 2-minute limit and was stopped']]);
+test('a step past its time limit is recorded as could not run, or as slept when the Mac slept during it', async () => {
+  const rows: [StepEnd, string, string][] = [
+    ['timed_out', 'time_limit', 'notify passed its 2-minute limit and was stopped'],
+    ['slept', 'slept', 'notify was stopped at its limit after the Mac slept during it'],
+  ];
+  for (const [end, reason, message] of rows) {
+    const poll = harness(null, { poll: end });
+    await poll.tick();
+    assert.deepEqual(poll.lines().map((l) => [l.lane, l.reason]), [['poll', reason]]);
+    const notify = harness(2, { notify: end });
+    await notify.tick();
+    assert.deepEqual(notify.lines().slice(1).map((l) => [l.lane, l.reason, l.message]), [['schedule', reason, message]]);
+  }
 });
 
 test('a tick that finds the lock held runs nothing and says so', async () => {

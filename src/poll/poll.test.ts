@@ -337,6 +337,7 @@ test('a failed gh run is given a reason, and a malformed answer is refused', () 
     [{ status: 1, stdout: '', stderr: 'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com' }, 'network'],
     [{ status: 1, stdout: '', stderr: 'Post "https://api.github.com/graphql": context deadline exceeded (Client.Timeout exceeded while awaiting headers)' }, 'network'],
     [{ status: null, stdout: '', stderr: '', errorCode: 'ETIMEDOUT' }, 'time_limit'],
+    [{ status: null, stdout: '', stderr: '', errorCode: 'ETIMEDOUT', slept: true }, 'slept'],
     [{ status: null, stdout: '', stderr: '', errorCode: 'ENOENT' }, 'gh_missing'],
     [{ status: 1, stdout: '', stderr: 'something new' }, 'bad_answer'],
   ];

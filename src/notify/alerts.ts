@@ -41,11 +41,13 @@ export const LABEL: Record<EventType, string> = {
 };
 
 /**
- * The channel of one event. Comments made only by bots go to the desk only (owner, 2026-12-13).
+ * The channel of one event. Comments made only by bots, and a run the Mac slept through, go to the desk only.
  * @returns `notify` or `desk`
  */
 export function channelOf(event: PollEvent): Channel {
   if (event.type === 'review_comment' && event.detail.bots === true) return 'desk';
+  // A step the Mac slept through is not an outage: the next poll catches up (owner, 2026-12-16).
+  if (event.type === 'could_not_run' && event.detail.reason === 'slept') return 'desk';
   return DEFAULT[event.type];
 }
 
