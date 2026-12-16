@@ -8,8 +8,10 @@ import { defaultInstallDir } from '../app/agent-git.ts';
 import { loadSettings } from '../settings.ts';
 import { writeOutboxFile } from './outbox.ts';
 import { down, expectCases, list, up, type Env, type Result } from './run.ts';
+import { check, play } from './play.ts';
+import { readEvents } from '../poll/state.ts';
 
-const USAGE = 'usage: npm run testbed -- list | up <case> [--pr <number>] | down | expect [case]';
+const USAGE = 'usage: npm run testbed -- list | up <case> [--pr <number>] | down | expect [case] | play <scenario> [--fast] [--pr <number>] | check <scenario> <run> [--pr <number>]';
 
 const exec: Env['exec'] = (file, args, o) =>
   new Promise<Result>((resolve) => {
@@ -20,8 +22,8 @@ const exec: Env['exec'] = (file, args, o) =>
   });
 
 try {
-  const { positionals, values } = parseArgs({ allowPositionals: true, options: { pr: { type: 'string' } } });
-  const [command, name] = positionals;
+  const { positionals, values } = parseArgs({ allowPositionals: true, options: { pr: { type: 'string' }, fast: { type: 'boolean', default: false } } });
+  const [command, name, run] = positionals;
   const settings = loadSettings();
   const env: Env = {
     settings,
@@ -49,6 +51,7 @@ try {
       return () => handlers.forEach(([sig, handler]) => process.removeListener(sig, handler));
     },
     now: () => new Date(),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     print: (t) => void process.stdout.write(t),
   };
   const pr = values.pr === undefined ? null : Number(values.pr);
@@ -57,6 +60,8 @@ try {
   else if (command === 'up' && name !== undefined) process.exitCode = await up(name, pr, env);
   else if (command === 'down' && name === undefined) process.exitCode = await down(env);
   else if (command === 'expect') process.exitCode = await expectCases(name, env);
+  else if (command === 'play' && name !== undefined && run === undefined) process.exitCode = await play(name, { fast: values.fast, pr }, env);
+  else if (command === 'check' && name !== undefined && run !== undefined && /^[1-9][0-9]*$/.test(run)) process.exitCode = await check(name, Number(run), pr, readEvents(settings.state.dir), env);
   else throw new Error(USAGE);
 } catch (e) {
   console.error(`testbed: ${e instanceof Error ? e.message : String(e)}`);

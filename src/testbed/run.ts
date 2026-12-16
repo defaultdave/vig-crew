@@ -7,7 +7,7 @@
  * files under `testbed/`; `down` closes the App's PRs on those branches and deletes them, and touches nothing else.
  * All I/O is passed in ({@link Env}), so tests never touch the network or the file system.
  */
-import { CASES, caseById, type CaseDef, type ExpectCtx, type Plan } from './cases.ts';
+import { CASES, caseById, type CaseDef, type ExpectCtx, type Plan, type PlannedFile } from './cases.ts';
 import { wouldFire, type Activity, type WorkflowFile } from './workflows.ts';
 import { escapeMd } from '../notify/desk.ts';
 import { agentKey } from '../poll/observe.ts';
@@ -47,6 +47,8 @@ export type Env = {
   /** Runs `cleanup` on SIGINT or SIGTERM, then ends the process. Returns the way to stop listening. */
   onSignal: (cleanup: () => void) => () => void;
   now: () => Date;
+  /** Waits; only the scenario runner waits. */
+  sleep: (ms: number) => Promise<void>;
   print: (text: string) => void;
 };
 
@@ -71,7 +73,7 @@ export function assertReadOnlyGh(args: string[]): void {
   throw new Error(`testbed: gh ${args.slice(0, 2).join(' ')} is not a read`);
 }
 
-async function gh(env: Env, args: string[]): Promise<string> {
+export async function gh(env: Env, args: string[]): Promise<string> {
   assertReadOnlyGh(args);
   const r = await env.exec('gh', args);
   if (r.code !== 0) throw new Error(`gh ${args.slice(0, 2).join(' ')} failed (exit ${r.code}): ${r.stderr.trim().split('\n')[0] ?? ''}`);
@@ -81,18 +83,18 @@ async function gh(env: Env, args: string[]): Promise<string> {
 /** One call of agent-git. The caller reads the exit code: 0 done, 2 refused, 1 failed. */
 const agentGit = (env: Env, args: string[]): Promise<Result> => env.exec(env.launcher, args);
 
-async function agentGitOk(env: Env, args: string[]): Promise<string> {
+export async function agentGitOk(env: Env, args: string[]): Promise<string> {
   const r = await agentGit(env, args);
   if (r.code !== 0) throw new Error(`agent-git ${args[0] ?? ''} ${r.code === 2 ? 'refused' : 'failed'}: ${(r.stderr.trim() || r.stdout.trim()).split('\n')[0] ?? ''}`);
   return r.stdout;
 }
 
-const testbedOf = (env: Env): NonNullable<Settings['testbed']> => {
+export const testbedOf = (env: Env): NonNullable<Settings['testbed']> => {
   const tb = env.settings.testbed;
   if (!tb || !env.settings.agent) throw new Error('settings has no "testbed" section (mine and theirs) or no "agent" section');
   return tb;
 };
-const prefixOf = (env: Env): string => `${env.settings.agent?.branchPrefix ?? 'agent/'}testbed-`;
+export const prefixOf = (env: Env): string => `${env.settings.agent?.branchPrefix ?? 'agent/'}testbed-`;
 const repoOf = (env: Env, c: CaseDef): string => testbedOf(env)[c.role];
 
 /** The expectation of a case, with what is known about its PR. */
@@ -100,9 +102,9 @@ function expectCtx(env: Env, c: CaseDef, found: { number: number; title: string;
   return { repo: repoOf(env, c), number: found?.number ?? null, title: found?.title ?? null, updatedAt: found?.updatedAt ?? null, stalledHours: env.settings.watch.stalledHours, agentLogin: agentLoginFor(env.settings, repoOf(env, c)) };
 }
 
-type Found = { number: number; title: string; url: string; updatedAt: string; headRefName: string };
+export type Found = { number: number; title: string; url: string; updatedAt: string; headRefName: string };
 
-async function openPrs(env: Env, repo: string): Promise<Found[]> {
+export async function openPrs(env: Env, repo: string): Promise<Found[]> {
   const out = await gh(env, ['pr', 'list', '--repo', repo, '--state', 'open', '--limit', '200', '--json', 'number,title,url,updatedAt,headRefName']);
   const list: unknown = JSON.parse(out);
   if (!Array.isArray(list)) throw new Error('gh pr list did not answer with a list');
@@ -146,7 +148,7 @@ export async function expectCases(id: string | undefined, env: Env): Promise<num
 }
 
 /** The workflows that would run for what a plan does, read from the target repo. */
-async function workflowWarnings(env: Env, repo: string, plan: Plan, base: string): Promise<string[]> {
+export async function workflowWarnings(env: Env, repo: string, plan: Plan, base: string): Promise<string[]> {
   let files: WorkflowFile[];
   try {
     const names = (await gh(env, ['api', `repos/${repo}/contents/.github/workflows`, '--jq', '.[] | select(.type == "file") | .name'])).split('\n').map((l) => l.trim()).filter((n) => /\.ya?ml$/.test(n));
@@ -178,10 +180,35 @@ async function nextRun(env: Env, repo: string, id: string): Promise<number> {
 
 const GIT_QUIET = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'user.name=vig-crew test bed', '-c', 'user.email=testbed@users.noreply.github.com'];
 
-async function git(env: Env, cwd: string, args: string[]): Promise<string> {
+export async function git(env: Env, cwd: string, args: string[]): Promise<string> {
   const r = await env.exec('git', [...GIT_QUIET, ...args], { cwd });
   if (r.code !== 0) throw new Error(`git ${args[0] ?? ''} failed (exit ${r.code}): ${r.stderr.trim().split('\n')[0] ?? ''}`);
   return r.stdout;
+}
+
+/** A clone in the private temp folder, and the way to hand a file to agent-git. */
+export type Bench = { repo: string; clone: string; tmp: string; /** The repo's default branch, checked out between pushes. */ base: string; outboxFile: (stem: string, ext: string, text: string | Buffer) => string };
+
+/**
+ * Commits files under `testbed/` on a branch of the clone and pushes it as the App, then goes back to the default branch.
+ * @param from where a new branch starts, or `null` to add a commit to a branch made earlier (a plain push: agent-git never forces)
+ */
+export async function commitAndPush(env: Env, b: Bench, branch: string, files: PlannedFile[], message: string, from: string | null): Promise<void> {
+  await git(env, b.clone, from === null ? ['checkout', '--quiet', branch] : ['checkout', '--quiet', '-b', branch, from]);
+  for (const f of files) {
+    env.fs.mkdirp(`${b.clone}/testbed`);
+    env.fs.write(`${b.clone}/${f.path}`, f.text);
+    await git(env, b.clone, ['add', '--', f.path]);
+  }
+  await git(env, b.clone, ['commit', '--quiet', '-m', message]);
+  // Bundled in our private folder, then copied into the outbox as a new file: git must not write where the agent can plant a link.
+  // A later push to the same branch needs a new name: the outbox never replaces a file.
+  const stem = from === null ? `${branch}-${message}` : branch;
+  const bundle = outboxName(stem, 'bundle');
+  await git(env, b.clone, ['bundle', 'create', `${b.tmp}/${bundle}`, `refs/heads/${branch}`]);
+  b.outboxFile(stem, 'bundle', env.fs.readFile(`${b.tmp}/${bundle}`));
+  await agentGitOk(env, ['push', branch, '--bundle', bundle, '--repo', b.repo]);
+  await git(env, b.clone, ['checkout', '--quiet', b.base]);
 }
 
 /** The PR number in the URL `agent-git pr` prints. */
@@ -191,7 +218,7 @@ export const prNumberIn = (out: string): number | null => {
 };
 
 /** The outbox name of a file made for one run: bare, no slash. */
-const outboxName = (stem: string, ext: string): string => `${stem.replace(/[^A-Za-z0-9._-]+/g, '-')}.${ext}`;
+export const outboxName = (stem: string, ext: string): string => `${stem.replace(/[^A-Za-z0-9._-]+/g, '-')}.${ext}`;
 
 /**
  * `up <case>`: raises a case through agent-git.
@@ -237,21 +264,8 @@ export async function up(id: string, pr: number | null, env: Env): Promise<numbe
     const base = (await git(env, clone, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
     for (const line of await workflowWarnings(env, repo, plan, base)) env.print(`${line}\n`);
     try {
-      for (const b of plan.branches) {
-        await git(env, clone, ['checkout', '--quiet', '-b', b.name, base]);
-        for (const f of b.files) {
-          env.fs.mkdirp(`${clone}/testbed`);
-          env.fs.write(`${clone}/${f.path}`, f.text);
-          await git(env, clone, ['add', '--', f.path]);
-        }
-        await git(env, clone, ['commit', '--quiet', '-m', `testbed: ${c.id} ${n}`]);
-        // Bundled in our private folder, then copied into the outbox as a new file: git must not write where the agent can plant a link.
-        const bundle = outboxName(b.name, 'bundle');
-        await git(env, clone, ['bundle', 'create', `${tmp}/${bundle}`, `refs/heads/${b.name}`]);
-        outboxFile(b.name, 'bundle', env.fs.readFile(`${tmp}/${bundle}`));
-        await agentGitOk(env, ['push', b.name, '--bundle', bundle, '--repo', repo]);
-        await git(env, clone, ['checkout', '--quiet', base]);
-      }
+      const bench: Bench = { repo, clone, tmp, base, outboxFile };
+      for (const b of plan.branches) await commitAndPush(env, bench, b.name, b.files, `testbed: ${c.id} ${n}`, base);
       let number: number | null = null;
       let url = '';
       if (plan.pr) {

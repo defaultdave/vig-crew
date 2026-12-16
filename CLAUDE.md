@@ -36,6 +36,6 @@ Built: watch and alert (step 2, gate running), the monitor (with a Settings pane
 - `npm run notify`: alert what is new since the last run and redraw `desk.md` (same options); `npm run notify -- --test-chat` sends one fixed chat message and nothing else
 - `npm run route -- <owner/name>`: print how agents publish to a repo, `app` or `owner` (README, "Publish routes")
 - agent-git (the agents' route to GitHub, as the App, for repos in `agent.repos` only; elsewhere agents never publish, see the owner route): install it with an absolute node and `src/app/install-cli.ts --sha <commit> --repo <owner/name>` from a separate clone kept outside every agent-writable folder, never through npm; approve only the installed launcher it prints (see README)
-- `npm run testbed -- list|up <case>|down|expect`: raise and tear down scripted cases in the two test-bed repos, acting only through agent-git (README, "Test bed")
+- `npm run testbed -- list|up <case>|down|expect|play <scenario>|check <scenario> <run>`: raise and tear down scripted cases, or play a timed scenario of PR activity (`--fast` or real time) and check the event log against it, in the two test-bed repos, acting only through agent-git (README, "Test bed")
 - `npm run tick`: one scheduled tick (poll if due, then notify); `npm run schedule -- print|install|uninstall` manages its launchd job (`VIG_CREW_LABEL` names it; install and uninstall refuse a loaded job using other settings unless `--force`)
 - `npm run box -- status`: preflight for the box (Colima VM `vig-box`); README, "The box"
