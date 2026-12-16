@@ -4,12 +4,12 @@ import { EVENT_TYPES } from '../poll/types.ts';
 import { channelOf, notification, owed, planAlerts } from './alerts.ts';
 import { event } from './fixtures.ts';
 
-test('each kind alerts as RFC 5.4 says, and comments only by bots stay on the desk', () => {
+test('each kind alerts as RFC 5.4 says; comments only by bots and runs the Mac slept through stay on the desk', () => {
   const desk = new Set(['ci_passed', 'stalled', 'merged', 'closed']);
   for (const type of EVENT_TYPES) assert.equal(channelOf(event(type)), desk.has(type) ? 'desk' : 'notify', type);
   assert.deepEqual(
-    [channelOf(event('review_comment', { detail: { bots: true } })), channelOf(event('review_comment', { detail: { bots: false } }))],
-    ['desk', 'notify'],
+    [channelOf(event('review_comment', { detail: { bots: true } })), channelOf(event('review_comment', { detail: { bots: false } })), channelOf(event('could_not_run', { detail: { reason: 'slept' } })), channelOf(event('could_not_run', { detail: { reason: 'time_limit' } }))],
+    ['desk', 'notify', 'desk', 'notify'],
   );
 });
 

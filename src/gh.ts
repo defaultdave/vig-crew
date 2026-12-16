@@ -6,6 +6,7 @@
  * makes "could not run" a result with a cause, never an empty answer.
  */
 import { spawnSync } from 'node:child_process';
+import { sleptSince } from './sleep.ts';
 
 /** Why a call could not be answered. Stored in state and shown on the desk. */
 export type Reason =
@@ -16,6 +17,8 @@ export type Reason =
   | 'cannot_read'
   | 'gh_missing'
   | 'time_limit'
+  /** Stopped at its time limit after the Mac slept during it: shown on the desk, never alerted. */
+  | 'slept'
   | 'bad_answer'
   | 'bad_settings'
   | 'state_unwritable'
@@ -37,7 +40,7 @@ export class GhError extends Error {
 export type Gh = (query: string, variables: Record<string, string | number | string[] | null>) => unknown;
 
 /** What a finished `gh` process looked like: the part of `spawnSync`'s result we read. */
-export type Spawned = { status: number | null; stdout: string; stderr: string; errorCode?: string };
+export type Spawned = { status: number | null; stdout: string; stderr: string; errorCode?: string; /** The machine slept while it ran. */ slept?: boolean };
 
 /** Starts `gh` with the request body on stdin. Swapped out in tests. */
 export type Spawn = (args: string[], input: string) => Spawned;
@@ -45,9 +48,10 @@ export type Spawn = (args: string[], input: string) => Spawned;
 const TIME_LIMIT_MS = 30_000;
 
 const realSpawn: Spawn = (args, input) => {
+  const started = Date.now();
   const r = spawnSync('gh', args, { input, encoding: 'utf8', timeout: TIME_LIMIT_MS, maxBuffer: 64 * 1024 * 1024 });
   const errorCode = r.error && 'code' in r.error && typeof r.error.code === 'string' ? r.error.code : undefined;
-  return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '', errorCode };
+  return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '', errorCode, ...(errorCode === 'ETIMEDOUT' && sleptSince(started) ? { slept: true } : {}) };
 };
 
 const PATTERNS: [RegExp, Reason][] = [
@@ -66,7 +70,7 @@ const PATTERNS: [RegExp, Reason][] = [
  */
 export function classify(r: Spawned): Reason {
   if (r.errorCode === 'ENOENT') return 'gh_missing';
-  if (r.errorCode === 'ETIMEDOUT') return 'time_limit';
+  if (r.errorCode === 'ETIMEDOUT') return r.slept === true ? 'slept' : 'time_limit';
   for (const [pattern, reason] of PATTERNS) if (pattern.test(r.stderr)) return reason;
   return 'bad_answer';
 }

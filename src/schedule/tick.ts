@@ -5,7 +5,7 @@
  * the poll and notify it starts as their own processes, so its own lines are written under the
  * same lock and a run started by hand cannot slip in between. It records a missed window when the
  * gap since the last poll is longer than twice the interval. A step past its limit is killed and
- * recorded as "could not run".
+ * recorded as "could not run", or as "slept" when the Mac slept during it, which shows on the desk and does not alert.
  */
 import type { Settings } from '../settings.ts';
 import { recordNoStart } from '../poll/poll.ts';
@@ -16,7 +16,8 @@ import { withLock } from './lock.ts';
 import type { LockOptions } from './lock.ts';
 
 /** How one step ended. */
-export type StepEnd = 'ok' | 'failed' | 'timed_out';
+/** `slept`: stopped at its limit after the Mac slept during it, which is not the step's fault. */
+export type StepEnd = 'ok' | 'failed' | 'timed_out' | 'slept';
 
 /** Runs `poll` or `notify` as its own process under a time limit, handing it the lock. Swapped out in tests. */
 export type StepRunner = (step: 'poll' | 'notify', limitMs: number) => StepEnd;
@@ -32,7 +33,7 @@ export const NOTIFY_LIMIT_MS = 2 * 60_000;
 /** What a tick did, or `held` when another run held the lock and the tick did nothing. */
 export type TickResult = { polled: StepEnd | 'not_due'; notified: StepEnd; missed: boolean } | 'held';
 
-const scheduleLine = (at: string, reason: 'missed_window' | 'time_limit', message: string, since?: string): RunRecord => ({
+const scheduleLine = (at: string, reason: 'missed_window' | 'time_limit' | 'slept', message: string, since?: string): RunRecord => ({
   lane: 'schedule',
   at,
   ms: 0,
@@ -68,9 +69,11 @@ export async function runTick(deps: TickDeps): Promise<TickResult> {
       if (due) {
         polled = deps.run('poll', POLL_LIMIT_MS);
         if (polled === 'timed_out') recordNoStart(deps.stateDir, 'time_limit', `poll passed its ${POLL_LIMIT_MS / 60_000}-minute limit and was stopped`, deps.now());
+        if (polled === 'slept') recordNoStart(deps.stateDir, 'slept', 'poll was stopped at its limit after the Mac slept during it', deps.now());
       }
       const notified = deps.run('notify', NOTIFY_LIMIT_MS);
       if (notified === 'timed_out') appendRun(deps.stateDir, scheduleLine(deps.now().toISOString(), 'time_limit', `notify passed its ${NOTIFY_LIMIT_MS / 60_000}-minute limit and was stopped`));
+      if (notified === 'slept') appendRun(deps.stateDir, scheduleLine(deps.now().toISOString(), 'slept', 'notify was stopped at its limit after the Mac slept during it'));
       return { polled, notified, missed };
     },
     { handedBy: null, ...deps.lock },
